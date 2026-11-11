@@ -22,8 +22,12 @@ private class FakeManager(
     var bindsImmediately: Boolean = true,
     var needsConfigure: Boolean = false,
     var serial: Long = 0L,
+    var throwOnBind: Boolean = false,
 ) : WidgetManagerOps {
-    override fun bindIfAllowed(id: Int, user: UserHandle, provider: ComponentName): Boolean = bindsImmediately
+    override fun bindIfAllowed(id: Int, user: UserHandle, provider: ComponentName): Boolean {
+        if (throwOnBind) throw SecurityException("provider gone")
+        return bindsImmediately
+    }
     override fun needsConfigure(id: Int): Boolean = needsConfigure
     override fun userSerial(user: UserHandle): Long = serial
 }
@@ -80,7 +84,55 @@ class WidgetBindFlowTest {
 
     @Test fun deleteOrphansRemovesIdsNotInLayout() {
         val host = FakeHost().apply { live = setOf(1, 2, 3) }
-        deleteOrphans(host, liveIds = setOf(2))
+        val removed = deleteOrphans(host, liveIds = setOf(2), inFlight = emptySet())
         assertEquals(listOf(1, 3), host.deleted.sorted())
+        assertEquals(listOf(1, 3), removed.sorted())
+    }
+
+    @Test fun inFlightIdIsNotDeleted() {
+        val host = FakeHost().apply { live = setOf(1, 2, 3) }
+        deleteOrphans(host, liveIds = setOf(2), inFlight = setOf(3))
+        assertEquals(listOf(1), host.deleted)
+    }
+
+    @Test fun stackMemberIdsKeptWhenPassed() {
+        val host = FakeHost().apply { live = setOf(1, 2, 3, 4) }
+        deleteOrphans(host, liveIds = setOf(1, 2, 3), inFlight = emptySet())
+        assertEquals(listOf(4), host.deleted)
+    }
+
+    @Test fun dryRunDeletesNothing() {
+        val host = FakeHost().apply { live = setOf(1, 2) }
+        val would = deleteOrphans(host, liveIds = emptySet(), inFlight = emptySet(), dryRun = true)
+        assertEquals(listOf(1, 2), would.sorted())
+        assertTrue(host.deleted.isEmpty())
+    }
+
+    @Test fun bindThrowsDeletesId() {
+        val host = FakeHost()
+        val flow = WidgetBindFlow(host, FakeManager(throwOnBind = true))
+        assertEquals(BindStep.Failed(7), flow.start(provider, user))
+        assertEquals(listOf(7), host.deleted)
+        assertEquals(null, flow.inFlightId)
+    }
+
+    @Test fun cancelDeletesInFlightId() {
+        val host = FakeHost()
+        val flow = WidgetBindFlow(host, FakeManager(bindsImmediately = false))
+        flow.start(provider, user)
+        assertEquals(7, flow.inFlightId)
+        assertEquals(BindStep.Failed(7), flow.cancel())
+        assertEquals(listOf(7), host.deleted)
+        assertEquals(null, flow.inFlightId)
+        assertEquals(BindStep.Failed(null), flow.cancel())
+        assertEquals(listOf(7), host.deleted)
+    }
+
+    @Test fun configureLaunchFailureCanCancel() {
+        val host = FakeHost()
+        val flow = WidgetBindFlow(host, FakeManager(needsConfigure = true))
+        assertEquals(BindStep.NeedConfigure(7), flow.start(provider, user))
+        assertEquals(BindStep.Failed(7), flow.cancel())
+        assertEquals(listOf(7), host.deleted)
     }
 }

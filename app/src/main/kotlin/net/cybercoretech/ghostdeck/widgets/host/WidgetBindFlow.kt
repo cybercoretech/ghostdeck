@@ -39,12 +39,16 @@ class WidgetBindFlow(private val host: WidgetHostOps, private val manager: Widge
     private var provider: ComponentName? = null
     private var user: UserHandle? = null
 
+    /** The allocated id while a bind or configure is pending, else null. Pass it as `inFlight` to [deleteOrphans]. */
+    val inFlightId: Int? get() = id
+
     fun start(provider: ComponentName, user: UserHandle): BindStep {
-        val newId = host.allocate()
+        val newId = runCatching { host.allocate() }.getOrNull() ?: return BindStep.Failed(null)
         id = newId
         this.provider = provider
         this.user = user
-        if (manager.bindIfAllowed(newId, user, provider)) return afterBound(newId)
+        val bound = runCatching { manager.bindIfAllowed(newId, user, provider) }.getOrElse { return fail(newId) }
+        if (bound) return afterBound(newId)
         return BindStep.NeedBindPermission(
             Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, newId)
@@ -63,30 +67,52 @@ class WidgetBindFlow(private val host: WidgetHostOps, private val manager: Widge
         return if (ok) done(current) else fail(current)
     }
 
-    private fun afterBound(id: Int): BindStep =
-        if (manager.needsConfigure(id)) BindStep.NeedConfigure(id) else done(id)
+    /** Gives back any in-flight id: call when launching an activity throws or the user leaves mid-flow. */
+    fun cancel(): BindStep {
+        val current = id ?: return BindStep.Failed(null)
+        return fail(current)
+    }
+
+    private fun afterBound(id: Int): BindStep {
+        val configure = runCatching { manager.needsConfigure(id) }.getOrElse { return fail(id) }
+        return if (configure) BindStep.NeedConfigure(id) else done(id)
+    }
 
     private fun done(id: Int): BindStep {
         val p = provider ?: return fail(id)
         val u = user ?: return fail(id)
+        val serial = runCatching { manager.userSerial(u) }.getOrElse { return fail(id) }
+        this.id = null
         return BindStep.Done(
             AppWidgetItem(
                 id = UUID.randomUUID().toString(),
                 appWidgetId = id,
                 provider = p.flattenToString(),
-                userSerial = manager.userSerial(u),
+                userSerial = serial,
             ),
         )
     }
 
     private fun fail(id: Int): BindStep {
-        host.delete(id)
+        runCatching { host.delete(id) }
         this.id = null
         return BindStep.Failed(id)
     }
 }
 
-/** Deletes every id the host holds that no layout item references (crash or cancelled drag leftovers). */
-fun deleteOrphans(host: WidgetHostOps, liveIds: Set<Int>) {
-    host.allocatedIds().filter { it !in liveIds }.forEach(host::delete)
+/**
+ * Deletes host ids that nothing references. Contract: call only after the config has loaded, with
+ * `liveIds = layout.allAppWidgetIds()` (stack members included, across all decks) and `inFlight` = the bind
+ * flow's [WidgetBindFlow.inFlightId] (as a set). Ids in either set are kept. Returns the ids deleted, or with
+ * [dryRun] the ids that would be, deleting nothing, so the caller can log first.
+ */
+fun deleteOrphans(
+    host: WidgetHostOps,
+    liveIds: Set<Int>,
+    inFlight: Set<Int>,
+    dryRun: Boolean = false,
+): List<Int> {
+    val orphans = host.allocatedIds().filter { it !in liveIds && it !in inFlight }
+    if (!dryRun) orphans.forEach(host::delete)
+    return orphans
 }

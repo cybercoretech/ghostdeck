@@ -29,7 +29,9 @@ class GhostdeckWidgetHost(context: Context) : WidgetViewSource, WidgetHostOps {
     fun start() = host.startListening()
     fun stop() = host.stopListening()
 
-    fun deleteOrphans(liveIds: Set<Int>) = deleteOrphans(this, liveIds)
+    /** See the contract on the top-level [deleteOrphans]. */
+    fun deleteOrphans(liveIds: Set<Int>, inFlight: Set<Int>, dryRun: Boolean = false): List<Int> =
+        deleteOrphans(this, liveIds, inFlight, dryRun)
 
     override fun hasProvider(id: Int): Boolean = manager.getAppWidgetInfo(id) != null
 
