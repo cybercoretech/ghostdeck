@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Ghostdeck mark: a ghost silhouette in the default pack's violet (accent_hot #a78bfa). -->
+<!-- Ghostdeck mark: a solid white ghost with indigo eyes, inside the 66 dp safe zone (21..87). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#A78BFA"
-        android:pathData="M54,32c-11,0 -19,8 -19,19v25l6,-5 6,5 7,-5 7,5 6,-5 6,5V51c0,-11 -8,-19 -19,-19z" />
-    <path android:fillColor="#07060D"
-        android:pathData="M46,50m-3.5,0a3.5,3.5 0,1 1,7 0a3.5,3.5 0,1 1,-7 0M62,50m-3.5,0a3.5,3.5 0,1 1,7 0a3.5,3.5 0,1 1,-7 0" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M54,30c-12.5,0 -22,9 -22,21.5v26l7,-5.5 7.5,5.5 7.5,-5.5 7.5,5.5 7,-5.5 7,5.5v-26C76,39 66.5,30 54,30z" />
+    <path android:fillColor="#4B3FA8"
+        android:pathData="M45.5,50m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0M62.5,50m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
 </vector>

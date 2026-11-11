@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed-icon layer: the ghost silhouette with the eyes cut out. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M54,30c-12.5,0 -22,9 -22,21.5v26l7,-5.5 7.5,5.5 7.5,-5.5 7.5,5.5 7,-5.5 7,5.5v-26C76,39 66.5,30 54,30zM45.5,50m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0M62.5,50m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+</vector>
