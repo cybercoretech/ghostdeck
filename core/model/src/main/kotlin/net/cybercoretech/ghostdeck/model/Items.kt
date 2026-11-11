@@ -32,6 +32,7 @@ data class AppItem(
     val app: AppKey,
     val customLabel: String? = null,
     val swipeUp: ItemAction? = null,
+    val purposeOverride: Purpose? = null,
 ) : Item
 
 @Serializable

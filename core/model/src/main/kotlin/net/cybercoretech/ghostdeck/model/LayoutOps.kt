@@ -36,6 +36,15 @@ private fun collapse(folder: FolderItem, rest: List<Item>): Item? = when (rest.s
 /** Drops every item matching [drop], at top level and inside folders. */
 private fun rewrite(item: Item, drop: (Item) -> Boolean): Item? {
     if (drop(item)) return null
+    if (item is StackItem) {
+        val rest = item.members.filterNot(drop)
+        return when {
+            rest.size == item.members.size -> item
+            rest.isEmpty() -> null
+            rest.size == 1 -> rest[0]
+            else -> item.copy(members = rest, shownIndex = item.shownIndex.coerceIn(0, rest.size - 1))
+        }
+    }
     if (item !is FolderItem) return item
     val rest = item.children.filterNot(drop)
     return if (rest.size == item.children.size) item else collapse(item, rest)
@@ -70,6 +79,7 @@ fun Layout.findItem(itemId: String): Item? {
         item == null -> null
         item.id == itemId -> item
         item is FolderItem -> item.children.firstOrNull { it.id == itemId }
+        item is StackItem -> item.members.firstOrNull { it.id == itemId }
         else -> null
     }
     pages.forEach { page -> page.placed.forEach { search(it.item)?.let { found -> return found } } }
@@ -89,6 +99,19 @@ fun Layout.allAppKeys(): Set<AppKey> {
     pages.forEach { p -> p.placed.forEach { visit(it.item) } }
     dock.items.forEach(::visit)
     return keys
+}
+
+fun Layout.allAppWidgetIds(): Set<Int> {
+    val ids = mutableSetOf<Int>()
+    fun visit(item: Item?) {
+        when (item) {
+            is AppWidgetItem -> ids += item.appWidgetId
+            is StackItem -> item.members.forEach(::visit)
+            else -> Unit
+        }
+    }
+    pages.forEach { p -> p.placed.forEach { visit(it.item) } }
+    return ids
 }
 
 fun Layout.firstFreeCell(spanX: Int = SUB, spanY: Int = SUB): Pair<Int, Cell> {
@@ -136,6 +159,7 @@ fun Layout.move(itemId: String, to: Target): LayoutResult {
     return when (to) {
         is Target.Grid -> base.place(item, to.page, to.cell)
         is Target.DockSlot -> {
+            if (item.isWidget) return LayoutResult.Err(LayoutError.InvalidTarget)
             val slots = base.dock.items
             when {
                 to.index !in slots.indices -> LayoutResult.Err(LayoutError.OutOfBounds)
@@ -145,6 +169,7 @@ fun Layout.move(itemId: String, to: Target): LayoutResult {
         }
         is Target.IntoFolder -> {
             if (item is FolderItem) return LayoutResult.Err(LayoutError.NestedFolder)
+            if (item.isWidget) return LayoutResult.Err(LayoutError.InvalidTarget)
             val folder = findItem(to.folderId) ?: return LayoutResult.Err(LayoutError.UnknownItem)
             if (folder !is FolderItem) return LayoutResult.Err(LayoutError.InvalidTarget)
             if (folder.children.any { it.id == itemId }) return LayoutResult.Ok(this)
@@ -163,6 +188,7 @@ fun Layout.createFolder(draggedId: String, ontoId: String, name: String = "Folde
     if (draggedId == ontoId) return LayoutResult.Err(LayoutError.InvalidTarget)
     if (dragged is FolderItem) return LayoutResult.Err(LayoutError.NestedFolder)
     if (onto is FolderItem) return LayoutResult.Err(LayoutError.InvalidTarget)
+    if (dragged.isWidget || onto.isWidget) return LayoutResult.Err(LayoutError.InvalidTarget)
     // onto must be top-level (grid or dock), not a folder child
     val topLevel = pages.any { p -> p.placed.any { it.item.id == ontoId } } ||
         dock.items.any { it?.id == ontoId }
@@ -245,4 +271,94 @@ fun Layout.dropEmptyTrailingPages(): Layout {
     var end = pages.size
     while (end > 1 && pages[end - 1].placed.isEmpty()) end--
     return if (end == pages.size) this else copy(pages = pages.take(end))
+}
+
+// ---- widgets --------------------------------------------------------------
+
+private fun Item.stackMembers(): List<Item> = if (this is StackItem) members else listOf(this)
+
+private fun Layout.placedOnGrid(itemId: String): Triple<Int, Int, Placed>? {
+    pages.forEachIndexed { pi, page ->
+        page.placed.forEachIndexed { i, p -> if (p.item.id == itemId) return Triple(pi, i, p) }
+    }
+    return null
+}
+
+/**
+ * Drops widget [draggedId] onto widget [ontoId] (both top-level on the grid). Two widgets become a stack at
+ * onto's cell, sized to the larger span when that fits; a stack target gets the widget appended.
+ */
+fun Layout.createStack(draggedId: String, ontoId: String): LayoutResult {
+    val dragged = placedOnGrid(draggedId)
+    val onto = placedOnGrid(ontoId)
+    if (dragged == null || onto == null) {
+        return LayoutResult.Err(if (findItem(draggedId) == null || findItem(ontoId) == null) LayoutError.UnknownItem else LayoutError.InvalidTarget)
+    }
+    if (draggedId == ontoId) return LayoutResult.Err(LayoutError.InvalidTarget)
+    val d = dragged.third
+    val o = onto.third
+    if (!d.item.isWidget || !o.item.isWidget) return LayoutResult.Err(LayoutError.InvalidTarget)
+
+    val members = o.item.stackMembers() + d.item.stackMembers()
+    val stack = if (o.item is StackItem) o.item.copy(members = members) else StackItem(ItemIds.new(), members)
+    var cell = o.cell
+    if (o.item !is StackItem) {
+        val big = Cell(o.cell.x, o.cell.y, maxOf(o.cell.spanX, d.cell.spanX), maxOf(o.cell.spanY, d.cell.spanY))
+        val others = pages[onto.first].placed.filter { it.item.id != draggedId && it.item.id != ontoId }
+        if (grid.contains(big) && others.none { it.cell.overlaps(big) }) cell = big
+    }
+    val base = remove(draggedId)
+    return LayoutResult.Ok(
+        base.copy(
+            pages = base.pages.map { page ->
+                Page(page.placed.map { if (it.item.id == ontoId) Placed(stack, cell) else it })
+            },
+        ),
+    )
+}
+
+/** Pulls [memberId] out of [stackId] into the first free cell; a stack left with one member collapses to it. */
+fun Layout.unstack(stackId: String, memberId: String): LayoutResult {
+    val (pi, _, p) = placedOnGrid(stackId) ?: return LayoutResult.Err(LayoutError.UnknownItem)
+    val stack = p.item as? StackItem ?: return LayoutResult.Err(LayoutError.InvalidTarget)
+    val member = stack.members.firstOrNull { it.id == memberId } ?: return LayoutResult.Err(LayoutError.UnknownItem)
+    val rest = stack.members.filter { it.id != memberId }
+    val replacement: Item = if (rest.size == 1) rest[0] else stack.copy(members = rest, shownIndex = stack.shownIndex.coerceIn(0, rest.size - 1))
+    var out = copy(
+        pages = pages.mapIndexed { i, page ->
+            if (i != pi) page else Page(page.placed.map { if (it.item.id == stackId) Placed(replacement, it.cell) else it })
+        },
+    )
+    val (page, cell) = out.firstFreeCell(p.cell.spanX, p.cell.spanY)
+    val existing = if (page == out.pages.size) emptyList() else out.pages[page].placed
+    out = out.withPage(page, existing + Placed(member, cell))
+    return LayoutResult.Ok(out)
+}
+
+/** Resizes a top-level widget on the grid; bounds and occupancy are checked in sub-units. */
+fun Layout.setSpan(itemId: String, spanX: Int, spanY: Int): LayoutResult {
+    val (pi, _, p) = placedOnGrid(itemId) ?: return LayoutResult.Err(LayoutError.UnknownItem)
+    if (!p.item.isWidget) return LayoutResult.Err(LayoutError.InvalidTarget)
+    val cell = p.cell.copy(spanX = spanX, spanY = spanY)
+    if (!grid.contains(cell)) return LayoutResult.Err(LayoutError.OutOfBounds)
+    if (pages[pi].placed.any { it.item.id != itemId && it.cell.overlaps(cell) }) return LayoutResult.Err(LayoutError.Occupied)
+    return LayoutResult.Ok(
+        copy(pages = pages.mapIndexed { i, page ->
+            if (i != pi) page else Page(page.placed.map { if (it.item.id == itemId) Placed(it.item, cell) else it })
+        }),
+    )
+}
+
+fun Layout.setWidgetVisibility(itemId: String, v: WidgetVisibility): LayoutResult {
+    val item = findItem(itemId) ?: return LayoutResult.Err(LayoutError.UnknownItem)
+    if (item !is AppWidgetItem && item !is TileItem) return LayoutResult.Err(LayoutError.InvalidTarget)
+    fun apply(i: Item): Item = when {
+        i.id == itemId && i is AppWidgetItem -> i.copy(visibility = v)
+        i.id == itemId && i is TileItem -> i.copy(visibility = v)
+        i is StackItem -> i.copy(members = i.members.map(::apply))
+        else -> i
+    }
+    return LayoutResult.Ok(
+        copy(pages = pages.map { page -> Page(page.placed.map { Placed(apply(it.item), it.cell) }) }),
+    )
 }

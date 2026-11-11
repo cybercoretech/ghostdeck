@@ -72,9 +72,12 @@ import net.cybercoretech.ghostdeck.model.Layout
 import net.cybercoretech.ghostdeck.model.LayoutResult
 import net.cybercoretech.ghostdeck.model.Page
 import net.cybercoretech.ghostdeck.model.ShortcutItem
+import net.cybercoretech.ghostdeck.model.StackItem
+import net.cybercoretech.ghostdeck.model.TileItem
 import net.cybercoretech.ghostdeck.model.remove
 import net.cybercoretech.ghostdeck.model.setSwipeUp
 import net.cybercoretech.ghostdeck.platform.AppShortcut
+import net.cybercoretech.ghostdeck.model.AppWidgetItem
 import net.cybercoretech.ghostdeck.model.FolderItem
 import net.cybercoretech.ghostdeck.model.Item
 import net.cybercoretech.ghostdeck.model.findItem
@@ -351,12 +354,13 @@ private fun ItemMenuHost(
     val ownerKey = when (item) {
         is AppItem -> item.app
         is ShortcutItem -> item.ownerKey(state.apps)
-        is FolderItem -> null
+        is FolderItem, is AppWidgetItem, is TileItem, is StackItem -> null
     }
     val title = when (item) {
         is AppItem -> item.customLabel ?: state.apps[item.app]?.label ?: item.app.packageName.substringAfterLast('.')
         is ShortcutItem -> item.label
         is FolderItem -> item.name
+        is AppWidgetItem, is TileItem, is StackItem -> item.id
     }
     val shortcuts by produceState(emptyList<AppShortcut>(), item.id) {
         value = ownerKey?.let { withContext(Dispatchers.Default) { launcher.shortcuts(it) } }.orEmpty()

@@ -65,12 +65,15 @@ import net.cybercoretech.ghostdeck.home.edit.DropGeometry
 import net.cybercoretech.ghostdeck.icons.IconProvider
 import net.cybercoretech.ghostdeck.model.AppItem
 import net.cybercoretech.ghostdeck.model.AppKey
+import net.cybercoretech.ghostdeck.model.AppWidgetItem
 import net.cybercoretech.ghostdeck.model.FolderItem
 import net.cybercoretech.ghostdeck.model.Item
 import net.cybercoretech.ghostdeck.model.ItemAction
 import net.cybercoretech.ghostdeck.model.LaunchApp
 import net.cybercoretech.ghostdeck.model.LaunchShortcut
 import net.cybercoretech.ghostdeck.model.ShortcutItem
+import net.cybercoretech.ghostdeck.model.StackItem
+import net.cybercoretech.ghostdeck.model.TileItem
 import net.cybercoretech.ghostdeck.model.ShowShortcuts
 import net.cybercoretech.ghostdeck.platform.AppLauncher
 import net.cybercoretech.ghostdeck.ui.theme.GhostdeckFonts
@@ -146,6 +149,8 @@ fun TileEnv.stateOf(item: Item): TileState = when (item) {
     is ShortcutItem -> tileState(item.userSerial, hasEntry = true, unavailableUsers, profiles)
     // A folder whose every child is hidden is hidden too, so its name gives nothing away.
     is FolderItem -> if (item.children.isNotEmpty() && item.children.all { stateOf(it) == TileState.Hidden }) TileState.Hidden else TileState.Normal
+    // Widgets are drawn by the M2 widget host, not as icon tiles.
+    is AppWidgetItem, is TileItem, is StackItem -> TileState.Normal
 }
 
 /** The launcher activity a shortcut belongs to (for its icon and shortcut list), or a class-less key if unknown. */
@@ -214,12 +219,14 @@ private fun ItemTileContent(item: Item, env: TileEnv, iconSize: Dp, showLabel: B
                 when (it) {
                     is AppItem -> env.badges.hasCount(it.app.packageName, it.app.userSerial)
                     is ShortcutItem -> env.badges.hasCount(it.packageName, it.userSerial)
-                    is FolderItem -> false
+                    is FolderItem, is AppWidgetItem, is TileItem, is StackItem -> false
                 }
             },
             onTap = { env.openFolder(item) }, onSwipeUp = {},
             icon = { FolderGlyph(item, iconSize, env) },
         )
+        // Rendered by the M2 widget host; nothing to draw as an icon tile.
+        is AppWidgetItem, is TileItem, is StackItem -> Unit
     }
 }
 
@@ -383,7 +390,7 @@ private fun FolderGlyph(folder: FolderItem, size: Dp, env: TileEnv) {
                         val key = when (child) {
                             is AppItem -> child.app
                             is ShortcutItem -> child.ownerKey(env.apps)
-                            is FolderItem -> null
+                            is FolderItem, is AppWidgetItem, is TileItem, is StackItem -> null
                         }
                         if (key != null) AppImage(key, mini, env.icons) else Spacer(Modifier.size(mini))
                     }

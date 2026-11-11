@@ -47,6 +47,42 @@ class ConfigSerializationTest {
         assertEquals(sample(), GhostdeckJson.decodeFromString<GhostdeckConfig>(text))
     }
 
+    @Test fun roundTripsWidgetItems() {
+        val t = TileItem("t", TileKind.NEXT_ALARM, "mono", "n", WidgetFrame(false, 0.5f, 8), WidgetVisibility.VOID)
+        val w = AppWidgetItem("w", 42, "p.x/.W", 0, WidgetFrame(), WidgetVisibility.VOID)
+        val s = StackItem("s", listOf(t, w), 1, true)
+        val a = AppItem("a", k, purposeOverride = Purpose.GO)
+        val layout = Layout(pages = listOf(Page(listOf(Placed(t, cell(0, 0, 2, 1)), Placed(s, cell(0, 2, 4, 2)), Placed(a, cell(4, 0))))))
+        val cfg = GhostdeckConfig(decks = listOf(Deck("d1", "Home", "h", null, layout)), activeDeckId = "d1")
+        val text = GhostdeckJson.encodeToString(cfg)
+        assertEquals(cfg, GhostdeckJson.decodeFromString<GhostdeckConfig>(text))
+        assertTrue(types(text).containsAll(setOf("appWidget", "tile", "stack")))
+    }
+
+    @Test fun m1ConfigDecodesUnchanged() {
+        val m1 = """
+        {"schema":1,"activeDeckId":"d1","decks":[{"id":"d1","name":"Home","icon":"h","layout":{
+          "grid":{"cols":5,"rows":6},
+          "pages":[{"placed":[
+            {"item":{"type":"app","id":"a","app":{"packageName":"p.a","className":"C","userSerial":0},"customLabel":"Alpha"},"cell":{"x":0,"y":0,"spanX":2,"spanY":2}},
+            {"item":{"type":"shortcut","id":"s","packageName":"p.c","shortcutId":"sc1","userSerial":0,"label":"Short"},"cell":{"x":3,"y":1,"spanX":2,"spanY":2}},
+            {"item":{"type":"folder","id":"f","name":"Fold","children":[
+              {"type":"app","id":"c1","app":{"packageName":"p.a","className":"C","userSerial":0}},
+              {"type":"app","id":"c2","app":{"packageName":"p.e","className":"C","userSerial":0}}]},"cell":{"x":4,"y":4,"spanX":2,"spanY":2}}
+          ]}],
+          "dock":{"items":[{"type":"app","id":"d","app":{"packageName":"p.a","className":"C","userSerial":0}},null,null,null,null]},
+          "hidden":[]}}],
+         "prefs":{"iconPack":null,"badges":false,"onboardingDone":true,"themePack":"ghostdeck","fineGrid":false,"swipeMarks":true,"labsUnlocked":false,"debugGridBounds":false}}
+        """.trimIndent()
+        val cfg = GhostdeckJson.decodeFromString<GhostdeckConfig>(m1)
+        val items = cfg.decks[0].layout.pages[0].placed.map { it.item }
+        assertEquals(listOf("a", "s", "f"), items.map { it.id })
+        assertEquals(null, (items[0] as AppItem).purposeOverride)
+        val again = GhostdeckJson.decodeFromString<GhostdeckConfig>(GhostdeckJson.encodeToString(cfg))
+        assertEquals(items, again.decks[0].layout.pages[0].placed.map { it.item })
+        assertEquals(cfg, again)
+    }
+
     private fun types(text: String): Set<String> {
         val out = mutableSetOf<String>()
         fun walk(e: kotlinx.serialization.json.JsonElement) {
