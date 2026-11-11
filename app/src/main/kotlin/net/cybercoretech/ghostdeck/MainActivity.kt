@@ -4,6 +4,8 @@ import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.util.Log
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -108,7 +110,14 @@ class MainActivity : ComponentActivity() {
         object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                HomeViewModel(container.store, container.catalog, container.defaults, container.io) as T
+                HomeViewModel(
+                    container.store, container.catalog, container.defaults, container.io,
+                    widgetHost = container.widgetHost,
+                    inFlightWidgets = { setOfNotNull(container.bindFlow.inFlightId) },
+                    logOrphans = if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                        { ids -> Log.d("Ghostdeck", "widget host orphans (deleting): $ids") }
+                    } else null,
+                ) as T
         }
     }
 
@@ -288,6 +297,7 @@ class MainActivity : ComponentActivity() {
                             onOpenSettings = { settingsOpen = true },
                             onSwipeUp = {}, // Command Bar arrives in a later milestone
                             onSwipeDown = { expandNotificationShade(this) },
+                            widgets = container.widgets,
                         )
                     }
                     }, settings = {

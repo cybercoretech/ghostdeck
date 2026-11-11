@@ -80,6 +80,7 @@ import net.cybercoretech.ghostdeck.ui.theme.GhostdeckFonts
 import net.cybercoretech.ghostdeck.ui.theme.LocalMotionPolicy
 import net.cybercoretech.ghostdeck.ui.theme.LocalTokens
 import net.cybercoretech.ghostdeck.ui.theme.materialize
+import net.cybercoretech.ghostdeck.widgets.WidgetRegistry
 
 private const val SWIPE_UP_DP = 24
 private const val STAGGER_MS = 20L
@@ -115,6 +116,13 @@ data class TileEnv(
     val shownTiles: MutableSet<String> = HashSet(),
     /** Test hook: told each time a tile composes. */
     val onTileComposed: ((String) -> Unit)? = null,
+    /** Draws widgets, tiles and stacks, and says when a Void one is relevant. */
+    val widgets: WidgetRegistry = WidgetRegistry(),
+    /** Edit mode: Void widgets show (dimmed) so they can be moved, and widgets get resize handles. */
+    val editing: Boolean = false,
+    val reduceMotion: Boolean = false,
+    /** Edit mode: resizes a grid widget to a new span in sub-units. */
+    val onResize: ((itemId: String, spanX: Int, spanY: Int) -> Unit)? = null,
 )
 
 /** Colour of the soft dark halo behind light home text and dots, so they read on any wallpaper (as Launcher3 does). */
@@ -149,8 +157,10 @@ fun TileEnv.stateOf(item: Item): TileState = when (item) {
     is ShortcutItem -> tileState(item.userSerial, hasEntry = true, unavailableUsers, profiles)
     // A folder whose every child is hidden is hidden too, so its name gives nothing away.
     is FolderItem -> if (item.children.isNotEmpty() && item.children.all { stateOf(it) == TileState.Hidden }) TileState.Hidden else TileState.Normal
-    // Widgets are drawn by the M2 widget host, not as icon tiles.
-    is AppWidgetItem, is TileItem, is StackItem -> TileState.Normal
+    // An AppWidget of a locked Private Space is hidden like its apps; a paused profile's widget is dimmed.
+    is AppWidgetItem -> tileState(item.userSerial, hasEntry = true, unavailableUsers, profiles)
+    is TileItem -> TileState.Normal
+    is StackItem -> if (item.members.isNotEmpty() && item.members.all { stateOf(it) == TileState.Hidden }) TileState.Hidden else TileState.Normal
 }
 
 /** The launcher activity a shortcut belongs to (for its icon and shortcut list), or a class-less key if unknown. */
@@ -225,9 +235,20 @@ private fun ItemTileContent(item: Item, env: TileEnv, iconSize: Dp, showLabel: B
             onTap = { env.openFolder(item) }, onSwipeUp = {},
             icon = { FolderGlyph(item, iconSize, env) },
         )
-        // Rendered by the M2 widget host; nothing to draw as an icon tile.
-        is AppWidgetItem, is TileItem, is StackItem -> Unit
+        // On the grid widgets are drawn at their span by WidgetCell; as an icon-sized tile (the drag ghost) a
+        // plain glass plate stands in, so an AppWidget is never inflated twice.
+        is AppWidgetItem, is TileItem, is StackItem -> WidgetGhost(item, modifier)
     }
+}
+
+/** An icon-sized stand-in for a widget being dragged. */
+@Composable
+private fun WidgetGhost(item: Item, modifier: Modifier) {
+    val tokens = LocalTokens.current
+    Box(
+        modifier.testTag("item-${item.id}").background(tokens.glass.copy(alpha = tokens.glassAlpha), RoundedCornerShape(16.dp))
+            .semantics { contentDescription = widgetTitle(item) },
+    )
 }
 
 /** What a screen reader adds after the label for an app of this profile. Personal apps add nothing. */

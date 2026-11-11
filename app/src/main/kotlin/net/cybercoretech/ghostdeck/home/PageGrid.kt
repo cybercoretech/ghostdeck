@@ -18,16 +18,55 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import android.content.ComponentName
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import net.cybercoretech.ghostdeck.catalog.AppEntry
+import net.cybercoretech.ghostdeck.home.edit.DropGeometry
+import net.cybercoretech.ghostdeck.model.AppKey
+import net.cybercoretech.ghostdeck.model.AppWidgetItem
 import net.cybercoretech.ghostdeck.model.GridSize
+import net.cybercoretech.ghostdeck.model.Item
 import net.cybercoretech.ghostdeck.model.Page
 import net.cybercoretech.ghostdeck.model.SUB
+import net.cybercoretech.ghostdeck.model.StackItem
+import net.cybercoretech.ghostdeck.model.TileItem
+import net.cybercoretech.ghostdeck.model.TileKind
+import net.cybercoretech.ghostdeck.model.WidgetVisibility
+import net.cybercoretech.ghostdeck.model.isWidget
+import net.cybercoretech.ghostdeck.ui.theme.HAUNT_MS
+import net.cybercoretech.ghostdeck.ui.theme.HauntEdge
+import net.cybercoretech.ghostdeck.ui.theme.LocalTokens
+import net.cybercoretech.ghostdeck.ui.theme.haunt
+import net.cybercoretech.ghostdeck.widgets.Relevance
+import net.cybercoretech.ghostdeck.widgets.WidgetContext
+import net.cybercoretech.ghostdeck.widgets.WidgetSlot
 
 private val MAX_ICON = 56.dp
 private const val ICON_FRACTION = 0.6f
 
-/** Places items in sub-units: one sub-unit is half a cell, so half-offset items sit between columns. */
+/**
+ * Places items in sub-units: one sub-unit is half a cell, so half-offset items sit between columns. Widgets are
+ * drawn at their span; [pageVisible] is false while the page is off screen, so they get no updates (spec 9.0.2).
+ */
 @Composable
-fun PageGrid(page: Page, grid: GridSize, env: TileEnv, modifier: Modifier = Modifier, pageIndex: Int = 0) {
+fun PageGrid(page: Page, grid: GridSize, env: TileEnv, modifier: Modifier = Modifier, pageIndex: Int = 0, pageVisible: Boolean = true) {
     val geometry = env.geometry
     if (geometry != null) DisposableEffect(pageIndex) { onDispose { geometry.grids.remove(pageIndex) } }
     BoxWithConstraints(
@@ -44,10 +83,126 @@ fun PageGrid(page: Page, grid: GridSize, env: TileEnv, modifier: Modifier = Modi
                 val c = placed.cell
                 val w = subW * c.spanX
                 val h = subH * c.spanY
-                ItemTile(
-                    item = placed.item, env = env, iconSize = minOf(w * ICON_FRACTION, h * ICON_FRACTION, MAX_ICON),
-                    showLabel = true, index = index,
-                    modifier = Modifier.offset(subW * c.x, subH * c.y).size(w, h),
+                val at = Modifier.offset(subW * c.x, subH * c.y).size(w, h)
+                if (placed.item.isWidget) {
+                    WidgetCell(placed.item, env, DpSize(w, h), pageVisible, at)
+                } else {
+                    ItemTile(
+                        item = placed.item, env = env, iconSize = minOf(w * ICON_FRACTION, h * ICON_FRACTION, MAX_ICON),
+                        showLabel = true, index = index, modifier = at,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val WIDGET_INSET = 4.dp
+private val REASON_HEIGHT = 16.dp
+private const val DIMMED_ALPHA = 0.4f
+private const val VOID_EDIT_ALPHA = 0.5f
+private const val DRAGGING_WIDGET_ALPHA = 0.25f
+
+/** A widget the user set to Void, or a stack holding one: drawn only while relevant (spec 2b.1). */
+internal fun Item.voidCapable(): Boolean = when (this) {
+    is TileItem -> visibility == WidgetVisibility.VOID
+    is AppWidgetItem -> visibility == WidgetVisibility.VOID
+    is StackItem -> members.any { it.voidCapable() }
+    else -> false
+}
+
+/** What a widget is called in menus and by TalkBack. */
+fun widgetTitle(item: Item, apps: Map<AppKey, AppEntry> = emptyMap()): String = when (item) {
+    is TileItem -> when (item.kind) {
+        TileKind.CLOCK -> "Clock"
+        TileKind.NEXT_ALARM -> "Next alarm"
+        TileKind.BATTERY -> "Battery"
+        TileKind.QUICK_NOTE -> "Quick note"
+        TileKind.NEXT_EVENT -> "Next event"
+        TileKind.SYSTEM -> "System"
+    }
+    is AppWidgetItem -> {
+        val pkg = ComponentName.unflattenFromString(item.provider)?.packageName
+        apps.values.firstOrNull { it.key.packageName == pkg && it.key.userSerial == item.userSerial }?.label?.let { "$it widget" } ?: "Widget"
+    }
+    is StackItem -> "Widget stack"
+    else -> "Widget"
+}
+
+/**
+ * One widget on the grid, in its whole cell. A Void widget that isn't relevant draws nothing but keeps its cell
+ * (like a locked Private Space item), so nothing jumps when it haunts in; when it surfaces a one-line reason sits
+ * under it, in a line that is always reserved. In edit mode every widget shows, so it can be moved.
+ */
+@Composable
+private fun WidgetCell(
+    item: Item,
+    env: TileEnv,
+    size: DpSize,
+    pageVisible: Boolean,
+    modifier: Modifier,
+) {
+    env.onTileComposed?.let { hook -> SideEffect { hook(item.id) } }
+    val state = env.stateOf(item)
+    if (state == TileState.Hidden) {
+        Box(modifier)
+        return
+    }
+    val void = item.voidCapable()
+    val relevance by remember(item, env.widgets) { env.widgets.relevance.relevance(item) }
+        .collectAsStateWithLifecycle(Relevance(relevant = !void, reason = null))
+    val surfaced = relevance.relevant || !void
+    val shown = surfaced || env.editing
+    // Stays composed through the Haunt fade-out, then the content is dropped; the cell stays reserved either way.
+    var composed by remember { mutableStateOf(shown) }
+    var lastReason by remember { mutableStateOf(relevance.reason) }
+    if (surfaced && relevance.reason != null) lastReason = relevance.reason
+    LaunchedEffect(shown, env.reduceMotion) {
+        if (shown) composed = true
+        else {
+            if (!env.reduceMotion) delay(HAUNT_MS.toLong())
+            composed = false
+        }
+    }
+    val geometry = env.geometry
+    if (geometry != null) {
+        DisposableEffect(item.id) { onDispose { geometry.items.remove(item.id) } }
+        // A Void widget that isn't showing is empty space to long-press and drop: it leaves the hit map.
+        LaunchedEffect(shown) { if (!shown) geometry.items.remove(item.id) }
+    }
+    val content = DpSize(
+        size.width - WIDGET_INSET * 2,
+        size.height - WIDGET_INSET * 2 - if (void) REASON_HEIGHT else 0.dp,
+    )
+    val ctx = WidgetContext(content, pageVisible = pageVisible && shown, reduceMotion = env.reduceMotion, editing = env.editing)
+    val alpha = when {
+        env.draggingId == item.id -> DRAGGING_WIDGET_ALPHA
+        state == TileState.Dimmed -> DIMMED_ALPHA
+        env.editing && !surfaced -> VOID_EDIT_ALPHA
+        else -> 1f
+    }
+    Box(
+        modifier.testTag("widget-${item.id}")
+            .then(
+                if (geometry == null || !shown) Modifier
+                else Modifier.onGloballyPositioned { geometry.items[item.id] = DropGeometry.Entry(it.boundsInRoot(), env.layer) },
+            ),
+    ) {
+        Column(Modifier.fillMaxSize().padding(WIDGET_INSET).alpha(alpha)) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (composed || shown) {
+                    val haunt = if (void) Modifier.haunt(shown, HauntEdge.BOTTOM, env.reduceMotion) else Modifier
+                    WidgetSlot(item, ctx, env.widgets, Modifier.fillMaxSize().then(haunt))
+                }
+            }
+            if (void) {
+                val tokens = LocalTokens.current
+                Text(
+                    if (surfaced && (composed || shown)) lastReason.orEmpty() else "",
+                    Modifier.fillMaxWidth().height(REASON_HEIGHT).padding(horizontal = 4.dp),
+                    style = homeLabelStyle(tokens.text, LocalDensity.current.density),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

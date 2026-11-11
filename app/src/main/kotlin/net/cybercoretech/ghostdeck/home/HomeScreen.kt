@@ -44,6 +44,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.PointerEventPass
+import net.cybercoretech.ghostdeck.model.TileKind
+import net.cybercoretech.ghostdeck.model.WidgetVisibility
+import net.cybercoretech.ghostdeck.widgets.WidgetRegistry
 import kotlinx.coroutines.flow.Flow
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
@@ -125,8 +133,11 @@ fun HomeScreen(
     wallpaperOffsets: WallpaperOffsets? = null,
     /** Test hook: called each time a tile composes (recomposition counting). */
     onTileComposed: ((String) -> Unit)? = null,
+    /** Renderers and Void relevance for widgets; AppContainer's in the app. */
+    widgets: WidgetRegistry? = null,
 ) {
     GhostdeckTheme(pack) {
+        val registry = widgets ?: remember { WidgetRegistry() }
         val tokens = LocalTokens.current
         val reduceMotion = LocalMotionPolicy.current.reduceMotion
         val layoutPageCount = state.layout.pages.size.coerceAtLeast(1)
@@ -134,6 +145,9 @@ fun HomeScreen(
         var menu by remember { mutableStateOf<MenuTarget?>(null) }
         var showPicker by remember { mutableStateOf(false) }
         var rootWidth by remember { mutableIntStateOf(0) }
+        var panelOpen by remember { mutableStateOf(false) }
+        val panelEnabled = state.prefs.leftPanel && !state.editing
+        if (!panelEnabled && panelOpen) panelOpen = false
 
         // isSystemApp is a binder call: it is answered from a cache that fills off the main thread when editing starts.
         // Until an app is known it counts as not uninstallable (the safe answer).
@@ -163,8 +177,8 @@ fun HomeScreen(
         }
         val callbacks = rememberUpdatedState(
             EditCallbacks(
-                enabled = menu == null && !showPicker,
-                allowEmptyLongPress = menu == null && !showPicker && openFolderId == null,
+                enabled = menu == null && !showPicker && !panelOpen,
+                allowEmptyLongPress = menu == null && !showPicker && openFolderId == null && !panelOpen,
                 grid = state.layout.grid,
                 fineByDefault = state.prefs.fineGrid,
                 resolve = { state.layout.findItem(it) },
@@ -210,6 +224,7 @@ fun HomeScreen(
                 openFolderId = null
                 menu = null
                 showPicker = false
+                panelOpen = false
                 if (latestEditing) latestDoneEditing()
                 if (latestReduceMotion) pagerState.scrollToPage(0) else pagerState.animateScrollToPage(0)
             }
@@ -244,7 +259,7 @@ fun HomeScreen(
         val draggingId = session.dragItem?.id
         val env = remember(
             state.apps, state.unavailableUsers, state.profiles, state.prefs.swipeMarks, state.prefs.debugGridBounds, state.badges,
-            launcher, icons, session, draggingId, shownTiles, onTileComposed,
+            launcher, icons, session, draggingId, shownTiles, onTileComposed, registry, state.editing, reduceMotion,
         ) {
             TileEnv(
                 apps = state.apps, unavailableUsers = state.unavailableUsers, profiles = state.profiles, swipeMarks = state.prefs.swipeMarks, gridBounds = state.prefs.debugGridBounds, badges = state.badges,
@@ -252,11 +267,17 @@ fun HomeScreen(
                 openFolder = { openFolderId = it.id }, showShortcuts = { menu = MenuTarget(it.id) },
                 geometry = session.geometry, draggingId = draggingId,
                 shownTiles = shownTiles, onTileComposed = onTileComposed,
+                widgets = registry, editing = state.editing, reduceMotion = reduceMotion,
             )
         }
         val thresholdPx = with(LocalDensity.current) { PAGE_SWIPE_DP.dp.toPx() }
         Box(
-            Modifier.fillMaxSize().onSizeChanged { rootWidth = it.width }.editGestures(session, callbacks).pointerInput(onSwipeUp, onSwipeDown) {
+            Modifier.fillMaxSize().onSizeChanged { rootWidth = it.width }.editGestures(session, callbacks)
+                .leftPanelSwipe(enabled = panelEnabled && !panelOpen, thresholdPx = thresholdPx * 2) {
+                    // Only from the first page, at rest: elsewhere a right swipe pages back as usual.
+                    if (pagerState.currentPage == 0 && pagerState.currentPageOffsetFraction == 0f) panelOpen = true
+                }
+                .pointerInput(onSwipeUp, onSwipeDown) {
                 var total = 0f
                 detectVerticalDragGestures(
                     onDragStart = { total = 0f },
@@ -274,7 +295,9 @@ fun HomeScreen(
                 if (state.editing) EditBar(session, onAddApps = { showPicker = true }, onDone = onDoneEditing, onSettings = onOpenSettings)
                 HorizontalPager(pagerState, Modifier.weight(1f).fillMaxWidth()) { page ->
                     val shown = state.layout.pages.getOrNull(page) ?: Page().takeIf { page == layoutPageCount }
-                    shown?.let { PageGrid(it, state.layout.grid, env, pageIndex = page) }
+                    // Read here, so a page change recomposes only the pages, not the whole screen.
+                    val visible = pagerState.settledPage == page && !panelOpen
+                    shown?.let { PageGrid(it, state.layout.grid, env, pageIndex = page, pageVisible = visible) }
                 }
                 if (pageCount > 1) PageDots(pagerState, pageCount, tokens)
                 Dock(state.layout.dock, env)
@@ -313,10 +336,65 @@ fun HomeScreen(
                     onDismiss = { showPicker = false },
                 )
             }
+            if (panelOpen) {
+                LeftPanelHost(registry, onClose = { panelOpen = false })
+            }
             DragLayer(session, env, state.layout.grid)
         }
     }
 }
+
+/**
+ * What the left panel shows until it can be arranged (spec 6.4): the System tile, plus Void tiles for the next
+ * event, the next alarm and the battery, which haunt in only when relevant. Tiles, not AppWidgets, so no
+ * AppWidget is ever inflated twice.
+ */
+internal val LEFT_PANEL_ITEMS: List<Item> = listOf(
+    TileItem("panel-system", TileKind.SYSTEM),
+    TileItem("panel-event", TileKind.NEXT_EVENT, visibility = WidgetVisibility.VOID),
+    TileItem("panel-alarm", TileKind.NEXT_ALARM, visibility = WidgetVisibility.VOID),
+    TileItem("panel-battery", TileKind.BATTERY, visibility = WidgetVisibility.VOID),
+)
+
+/** The left panel over home: a near-opaque ground, closed by Back, Home or a swipe to the left. */
+@Composable
+private fun LeftPanelHost(registry: WidgetRegistry, onClose: () -> Unit) {
+    val tokens = LocalTokens.current
+    val thresholdPx = with(LocalDensity.current) { (PAGE_SWIPE_DP * 2).dp.toPx() }
+    Box(
+        Modifier.fillMaxSize().background(tokens.ground.copy(alpha = PANEL_GROUND_ALPHA)).testTag("left-panel")
+            .pointerInput(Unit) {
+                var total = 0f
+                detectHorizontalDragGestures(onDragStart = { total = 0f }, onDragEnd = { if (total <= -thresholdPx) onClose() }) { change, dx ->
+                    total += dx
+                    change.consume()
+                }
+            },
+    ) {
+        LeftPanel(LEFT_PANEL_ITEMS, registry, onClose, Modifier.windowInsetsPadding(WindowInsets.systemBars))
+    }
+}
+
+private const val PANEL_GROUND_ALPHA = 0.92f
+
+/**
+ * Watches (never consumes) every gesture for a mostly horizontal swipe to the right of [thresholdPx], so the pager
+ * and the icons still get their input. [onSwipe] decides whether it opens the panel.
+ */
+private fun Modifier.leftPanelSwipe(enabled: Boolean, thresholdPx: Float, onSwipe: () -> Unit): Modifier =
+    if (!enabled) this else pointerInput(thresholdPx) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var last = down.position
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                last = change.position
+                if (!change.pressed) break
+            }
+            val d = last - down.position
+            if (d.x >= thresholdPx && abs(d.x) > abs(d.y) * 2) onSwipe()
+        }
+    }
 
 /** Shown when the layout file was unreadable (or could not be saved). Stays until dismissed. */
 @Composable

@@ -45,6 +45,24 @@ import net.cybercoretech.ghostdeck.model.Prefs
 import net.cybercoretech.ghostdeck.model.cell
 import net.cybercoretech.ghostdeck.testutil.RobolectricMotion
 import net.cybercoretech.ghostdeck.ui.theme.ThemeRepository
+import androidx.compose.ui.test.performTextReplacement
+import kotlinx.coroutines.flow.MutableStateFlow
+import net.cybercoretech.ghostdeck.model.AppWidgetItem
+import net.cybercoretech.ghostdeck.model.LayoutResult
+import net.cybercoretech.ghostdeck.model.Purpose
+import net.cybercoretech.ghostdeck.model.TileItem
+import net.cybercoretech.ghostdeck.model.TileKind
+import net.cybercoretech.ghostdeck.model.WidgetVisibility
+import net.cybercoretech.ghostdeck.model.findItem
+import net.cybercoretech.ghostdeck.model.place
+import net.cybercoretech.ghostdeck.testutil.FakeTileSources
+import net.cybercoretech.ghostdeck.testutil.FakeWidgetSource
+import net.cybercoretech.ghostdeck.testutil.TestSignals
+import net.cybercoretech.ghostdeck.widgets.Relevance
+import net.cybercoretech.ghostdeck.widgets.RelevanceSource
+import net.cybercoretech.ghostdeck.widgets.WidgetRegistry
+import net.cybercoretech.ghostdeck.widgets.buildWidgetRegistry
+import androidx.compose.ui.platform.testTag
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -500,5 +518,109 @@ class HomeScreenTest {
         unavailable = setOf(11L) // the Private Space locks
         rule.waitForIdle()
         rule.onAllNodesWithTag("folder-sheet").assertCountEquals(0)
+    }
+
+    // ---- M2 widgets -------------------------------------------------------
+
+    private val tagRenderer = net.cybercoretech.ghostdeck.widgets.WidgetRenderer { item, _, modifier ->
+        androidx.compose.foundation.layout.Box(modifier.testTag("content-${item.id}")) { androidx.compose.material3.Text("tile ${item.id}") }
+    }
+
+    private fun showWidgets(
+        layout: Layout,
+        registry: WidgetRegistry,
+        prefs: Prefs = Prefs(),
+        unavailable: Set<Long> = emptySet(),
+        profiles: Map<Long, ProfileKind> = mapOf(0L to ProfileKind.PERSONAL),
+        onLayoutChange: ((Layout) -> Layout) -> Unit = {},
+    ) {
+        val pack = ThemeRepository(ctx).load(prefs.themePack)
+        rule.setContent {
+            HomeScreen(
+                state = HomeUiState(layout, emptyMap(), unavailable, prefs = prefs, profiles = profiles),
+                pack = pack, launcher = launcher, icons = FakeIcons(), homePresses = emptyFlow(),
+                onPageChanged = {}, onSwipeUp = { swipedUp++ }, onSwipeDown = { swipedDown++ },
+                onLayoutChange = onLayoutChange, widgets = registry,
+            )
+        }
+    }
+
+    private fun registry(relevance: RelevanceSource? = null) = WidgetRegistry().also { r ->
+        r.register(TileItem::class, tagRenderer)
+        r.register(AppWidgetItem::class, tagRenderer)
+        relevance?.let { r.relevance = it }
+    }
+
+    @Test fun widgetRendersAtItsSpan() {
+        showWidgets(page(Placed(TileItem("t", TileKind.CLOCK), cell(1, 2, 2, 2))), registry())
+        rule.onNodeWithText("tile t").assertIsDisplayed()
+        val grid = rule.onNodeWithTag("page-grid").getBoundsInRoot()
+        val w = rule.onNodeWithTag("widget-t").getBoundsInRoot()
+        val cellW = grid.width / 5
+        val cellH = grid.height / 6
+        assertEquals((grid.left + cellW * 1).value, w.left.value, 0.6f)
+        assertEquals((grid.top + cellH * 2).value, w.top.value, 0.6f)
+        assertEquals((cellW * 2).value, w.width.value, 0.6f)
+        assertEquals((cellH * 2).value, w.height.value, 0.6f)
+    }
+
+    @Test fun voidWidgetSurfacesWithReason() {
+        val relevant = MutableStateFlow(Relevance(false, null))
+        val reg = registry(RelevanceSource { relevant })
+        val void = TileItem("v", TileKind.NEXT_ALARM, visibility = WidgetVisibility.VOID)
+        showWidgets(page(Placed(void, cell(0, 0, 2, 2)), Placed(TileItem("a", TileKind.CLOCK), cell(2, 0, 2, 2))), reg)
+        rule.onAllNodesWithText("tile v").assertCountEquals(0)
+        rule.onNodeWithText("tile a").assertIsDisplayed()
+        val before = rule.onNodeWithTag("widget-a").getBoundsInRoot()
+
+        relevant.value = Relevance(true, "surfaced because an alarm is within the hour")
+        rule.onNodeWithText("tile v").assertIsDisplayed()
+        rule.onNodeWithText("surfaced because an alarm is within the hour").assertIsDisplayed()
+        assertEquals("nothing else moves when it surfaces", before, rule.onNodeWithTag("widget-a").getBoundsInRoot())
+
+        relevant.value = Relevance(false, null)
+        rule.onAllNodesWithText("tile v").assertCountEquals(0)
+        rule.onAllNodesWithText("surfaced because an alarm is within the hour").assertCountEquals(0)
+    }
+
+    @Test fun lockedPrivateWidgetIsNotRendered() {
+        val aw = AppWidgetItem("w", 4, "com.bank/.W", userSerial = 11)
+        showWidgets(
+            page(Placed(aw, cell(0, 0, 2, 2))), registry(),
+            unavailable = setOf(11L), profiles = mapOf(0L to ProfileKind.PERSONAL, 11L to ProfileKind.PRIVATE),
+        )
+        rule.onAllNodesWithText("tile w").assertCountEquals(0)
+    }
+
+    @Test fun swipeRightFromFirstPageOpensLeftPanelWhenEnabled() {
+        showWidgets(page(Placed(TileItem("t", TileKind.CLOCK), cell(0, 0, 2, 2))), registry(), prefs = Prefs(leftPanel = true))
+        rule.onAllNodesWithTag("left-panel").assertCountEquals(0)
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeRight() }
+        rule.onNodeWithTag("left-panel").assertIsDisplayed()
+    }
+
+    @Test fun leftPanelOffByDefault() {
+        showWidgets(page(Placed(TileItem("t", TileKind.CLOCK), cell(0, 0, 2, 2))), registry())
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeRight() }
+        rule.onAllNodesWithTag("left-panel").assertCountEquals(0)
+    }
+
+    @Test fun quickNoteEditPersists() {
+        val changes = mutableListOf<(Layout) -> Layout>()
+        val reg = buildWidgetRegistry(
+            source = FakeWidgetSource(), tiles = FakeTileSources(), signals = TestSignals(),
+            purposeOf = { Purpose.TOOLS }, clock = { 0L }, onLayoutChange = { changes += it },
+        )
+        val note = TileItem("n", TileKind.QUICK_NOTE)
+        val layout = page(Placed(note, cell(0, 0, 4, 2)))
+        showWidgets(layout, reg, onLayoutChange = { changes += it })
+        rule.onNodeWithContentDescription("Quick note").performTextReplacement("buy milk")
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        // Applied to a layout that changed meanwhile: the note lands on the current layout, nothing else is undone.
+        val current = (layout.place(AppItem("x", key("x")), 0, cell(4, 5)) as LayoutResult.Ok).layout
+        val after = changes.fold(current) { l, f -> f(l) }
+        assertEquals("buy milk", (after.findItem("n") as TileItem).note)
+        assertTrue(after.findItem("x") != null)
     }
 }
