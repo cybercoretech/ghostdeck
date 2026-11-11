@@ -38,11 +38,26 @@ class WidgetBindFlow(private val host: WidgetHostOps, private val manager: Widge
     private var id: Int? = null
     private var provider: ComponentName? = null
     private var user: UserHandle? = null
+    private var finished = false
 
-    /** The allocated id while a bind or configure is pending, else null. Pass it as `inFlight` to [deleteOrphans]. */
+    /**
+     * The allocated id from [start] until it fails, is cancelled, or the caller acknowledges it with [placed].
+     * It stays set after [BindStep.Done]. Pass it as `inFlight` to [deleteOrphans].
+     */
     val inFlightId: Int? get() = id
 
+    /** Call after the layout containing the bound item is committed; only then is the id no longer protected. */
+    fun placed(id: Int) {
+        if (this.id == id) {
+            this.id = null
+            finished = false
+        }
+    }
+
+    /** Starting again cancels a still-pending previous id; a finished one is assumed handled by the caller. */
     fun start(provider: ComponentName, user: UserHandle): BindStep {
+        if (!finished) cancel()
+        finished = false
         val newId = runCatching { host.allocate() }.getOrNull() ?: return BindStep.Failed(null)
         id = newId
         this.provider = provider
@@ -58,16 +73,18 @@ class WidgetBindFlow(private val host: WidgetHostOps, private val manager: Widge
     }
 
     fun onBindResult(ok: Boolean): BindStep {
-        val current = id ?: return BindStep.Failed(null)
+        val current = pending() ?: return BindStep.Failed(null)
         return if (ok) afterBound(current) else fail(current)
     }
 
     fun onConfigureResult(ok: Boolean): BindStep {
-        val current = id ?: return BindStep.Failed(null)
+        val current = pending() ?: return BindStep.Failed(null)
         return if (ok) done(current) else fail(current)
     }
 
-    /** Gives back any in-flight id: call when launching an activity throws or the user leaves mid-flow. */
+    private fun pending(): Int? = if (finished) null else id
+
+    /** Gives back any in-flight id (also a finished but unplaced one): call when launching an activity throws or the user leaves mid-flow. */
     fun cancel(): BindStep {
         val current = id ?: return BindStep.Failed(null)
         return fail(current)
@@ -82,7 +99,7 @@ class WidgetBindFlow(private val host: WidgetHostOps, private val manager: Widge
         val p = provider ?: return fail(id)
         val u = user ?: return fail(id)
         val serial = runCatching { manager.userSerial(u) }.getOrElse { return fail(id) }
-        this.id = null
+        finished = true
         return BindStep.Done(
             AppWidgetItem(
                 id = UUID.randomUUID().toString(),
@@ -96,6 +113,7 @@ class WidgetBindFlow(private val host: WidgetHostOps, private val manager: Widge
     private fun fail(id: Int): BindStep {
         runCatching { host.delete(id) }
         this.id = null
+        finished = false
         return BindStep.Failed(id)
     }
 }

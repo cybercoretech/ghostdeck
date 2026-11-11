@@ -135,4 +135,26 @@ class WidgetBindFlowTest {
         assertEquals(BindStep.Failed(7), flow.cancel())
         assertEquals(listOf(7), host.deleted)
     }
+
+    @Test fun idStaysInFlightUntilPlaced() {
+        val host = FakeHost().apply { live = setOf(7) }
+        val flow = WidgetBindFlow(host, FakeManager())
+        flow.start(provider, user) as BindStep.Done
+        assertEquals(7, flow.inFlightId)
+        deleteOrphans(host, liveIds = emptySet(), inFlight = setOfNotNull(flow.inFlightId))
+        assertTrue(host.deleted.isEmpty())
+        flow.placed(7)
+        assertEquals(null, flow.inFlightId)
+        assertEquals(listOf(7), deleteOrphans(host, emptySet(), setOfNotNull(flow.inFlightId), dryRun = true))
+    }
+
+    @Test fun startTwiceDeletesPreviousInFlightId() {
+        val host = FakeHost()
+        val flow = WidgetBindFlow(host, FakeManager(bindsImmediately = false))
+        flow.start(provider, user)
+        host.next = 8
+        flow.start(provider, user)
+        assertEquals(listOf(7), host.deleted)
+        assertEquals(8, flow.inFlightId)
+    }
 }
