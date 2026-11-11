@@ -322,6 +322,14 @@ fun Layout.unstack(stackId: String, memberId: String): LayoutResult {
     val (pi, _, p) = placedOnGrid(stackId) ?: return LayoutResult.Err(LayoutError.UnknownItem)
     val stack = p.item as? StackItem ?: return LayoutResult.Err(LayoutError.InvalidTarget)
     val member = stack.members.firstOrNull { it.id == memberId } ?: return LayoutResult.Err(LayoutError.UnknownItem)
+    if (stack.members.size <= 1) {
+        // Degenerate stack (corrupt input): collapse to its member in place instead of throwing.
+        return LayoutResult.Ok(
+            copy(pages = pages.mapIndexed { i, page ->
+                if (i != pi) page else Page(page.placed.map { if (it.item.id == stackId) Placed(member, it.cell) else it })
+            }),
+        )
+    }
     val rest = stack.members.filter { it.id != memberId }
     val replacement: Item = if (rest.size == 1) rest[0] else stack.copy(members = rest, shownIndex = stack.shownIndex.coerceIn(0, rest.size - 1))
     var out = copy(

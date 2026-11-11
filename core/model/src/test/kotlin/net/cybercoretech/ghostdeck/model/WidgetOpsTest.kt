@@ -118,4 +118,10 @@ class WidgetOpsTest {
         assertEquals(WidgetVisibility.VOID, (r.findItem("t") as TileItem).visibility)
         assertEquals(Err(InvalidTarget), l.setWidgetVisibility("a", WidgetVisibility.VOID))
     }
+
+    @Test fun unstackOnDegenerateStackDoesNotThrow() {
+        val l = Layout(pages = listOf(Page(listOf(Placed(StackItem("s", listOf(tile("a"))), cell(0, 0, 2, 1))))))
+        val r = ok(l.unstack("s", "a"))
+        assertEquals("a", r.pages[0].placed.single().item.id)
+    }
 }

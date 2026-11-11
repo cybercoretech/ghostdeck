@@ -53,14 +53,36 @@ fun GhostdeckConfig.validationError(): String? {
     if (decks.none { it.id == activeDeckId }) return "active deck '$activeDeckId' does not exist"
     for (deck in decks) {
         val l = deck.layout
-        val ids = (l.pages.flatMap { p -> p.placed.map { it.item } } + l.dock.items.filterNotNull())
-            .flatMap { if (it is FolderItem) listOf(it) + it.children else listOf(it) }
+        val top = l.pages.flatMap { p -> p.placed.map { it.item } }
+        val dockItems = l.dock.items.filterNotNull()
+        if (dockItems.any { it.isWidget }) return "widget in the dock of deck '${deck.id}'"
+        for (item in top + dockItems) {
+            if (item is FolderItem && item.children.any { it.isWidget }) return "widget inside folder '${item.id}'"
+            if (item is StackItem) {
+                if (item.members.size < 2) return "stack '${item.id}' has fewer than 2 members"
+                if (item.members.any { it !is AppWidgetItem && it !is TileItem }) return "stack '${item.id}' has a non-widget member"
+            }
+        }
+        val ids = (top + dockItems)
+            .flatMap {
+                when (it) {
+                    is FolderItem -> listOf(it) + it.children
+                    is StackItem -> listOf(it) + it.members
+                    else -> listOf(it)
+                }
+            }
             .map { it.id }
         val dup = ids.groupingBy { it }.eachCount().entries.firstOrNull { it.value > 1 }
         if (dup != null) return "duplicate item id '${dup.key}' in deck '${deck.id}'"
+        val wid = l.allAppWidgetIdList().groupingBy { it }.eachCount().entries.firstOrNull { it.value > 1 }
+        if (wid != null) return "duplicate appWidgetId ${wid.key} in deck '${deck.id}'"
     }
     return null
 }
+
+private fun Layout.allAppWidgetIdList(): List<Int> =
+    pages.flatMap { p -> p.placed.map { it.item } }.flatMap { if (it is StackItem) it.members else listOf(it) }
+        .mapNotNull { (it as? AppWidgetItem)?.appWidgetId }
 
 fun GhostdeckConfig.updateActiveLayout(f: (Layout) -> Layout): GhostdeckConfig =
     copy(decks = decks.map { if (it.id == activeDeckId) it.copy(layout = f(it.layout)) else it })
