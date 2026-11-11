@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import net.cybercoretech.ghostdeck.model.AppKey
 import net.cybercoretech.ghostdeck.model.AppItem
+import net.cybercoretech.ghostdeck.model.StackItem
 import net.cybercoretech.ghostdeck.model.TileItem
 import net.cybercoretech.ghostdeck.model.TileKind
 import net.cybercoretech.ghostdeck.model.WidgetFrame
@@ -44,7 +45,7 @@ class WidgetRegistryTest {
     private val ctx = WidgetContext(DpSize(160.dp, 80.dp), pageVisible = true, reduceMotion = true, editing = false)
     private fun tile(frame: WidgetFrame = WidgetFrame()) = TileItem("t1", TileKind.CLOCK, frame = frame)
 
-    private fun show(item: TileItem, registry: WidgetRegistry) = rule.setContent {
+    private fun show(item: net.cybercoretech.ghostdeck.model.Item, registry: WidgetRegistry) = rule.setContent {
         GhostdeckTheme(ThemeRepository(context).load("ghostdeck")) {
             WidgetSlot(item, ctx, registry, Modifier.testTag("slot"))
         }
@@ -76,5 +77,26 @@ class WidgetRegistryTest {
         val r = WidgetRegistry().relevance.relevance(AppItem("a", AppKey("p", "c", 0))).first()
         assertTrue(r.relevant)
         assertEquals(null, r.reason)
+    }
+
+    @Test fun frameAppliedEvenIfRendererIgnoresModifier() {
+        val registry = WidgetRegistry()
+        registry.register(TileItem::class) { _, _, _ -> Text("ignores modifier") }
+        show(tile(WidgetFrame(plate = false, opacity = 0.5f)), registry)
+        val config = rule.onNodeWithTag("slot").fetchSemanticsNode().config
+        assertEquals(0.5f, config[WidgetOpacityKey], 0.001f)
+        rule.onNodeWithText("ignores modifier").assertIsDisplayed()
+    }
+
+    @Test fun contentClippedToCornerRadius() {
+        val registry = WidgetRegistry()
+        registry.register(TileItem::class) { _, _, modifier -> Box(modifier) { Text("x") } }
+        show(tile(WidgetFrame(plate = false, cornerDp = 33)), registry)
+        assertEquals(33, rule.onNodeWithTag("slot").fetchSemanticsNode().config[WidgetCornerKey])
+    }
+
+    @Test fun stackSlotHasNoPlate() {
+        show(StackItem("s", emptyList()), WidgetRegistry())
+        assertEquals(false, rule.onNodeWithTag("slot").fetchSemanticsNode().config[WidgetPlateKey])
     }
 }
