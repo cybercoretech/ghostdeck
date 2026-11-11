@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -138,14 +140,45 @@ class SettingsScreenTest {
         assertTrue(prefs.badges)
     }
 
-    @Test fun iconPackListIncludesSystemDefault() {
+    @Test fun iconStyleRadioWritesPref() {
         show()
-        rule.onNodeWithTag("iconpack-system").performScrollTo().assertIsDisplayed()
+        listOf("system", "pack", "spectral").forEach { rule.onNodeWithTag("iconstyle-$it").performScrollTo().assertIsDisplayed() }
+        click("iconstyle-spectral")
+        assertEquals("spectral", prefs.iconStyle)
+        click("iconstyle-pack")
+        assertEquals("pack", prefs.iconStyle)
+        // "Icon pack" shows the M1 pack picker.
         rule.onNodeWithTag("iconpack-org.example.pack").performScrollTo().assertIsDisplayed()
         click("iconpack-org.example.pack")
         assertEquals("org.example.pack", prefs.iconPack)
-        click("iconpack-system")
-        assertEquals(null, prefs.iconPack)
+        click("iconstyle-system")
+        assertEquals("system", prefs.iconStyle)
+        assertEquals("choosing System also clears the pack", null, prefs.iconPack)
+        rule.onAllNodesWithTag("iconpack-org.example.pack").assertCountEquals(0)
+    }
+
+    @Test fun iconPackPickerOnlyUnderThePackStyle() {
+        show()
+        rule.onAllNodesWithTag("iconpack-org.example.pack").assertCountEquals(0)
+        click("iconstyle-spectral")
+        rule.onAllNodesWithTag("iconpack-org.example.pack").assertCountEquals(0)
+    }
+
+    @Test fun iconStyleRadiosAreRadioButtonsAndReflectThePref() {
+        prefs = prefs.copy(iconStyle = "spectral")
+        show()
+        rule.onNodeWithTag("iconstyle-spectral").performScrollTo().assertIsSelected()
+        rule.onNodeWithTag("iconstyle-system").assertIsNotSelected()
+    }
+
+    @Test fun leftPanelToggleWritesPref() {
+        show()
+        rule.onNodeWithTag("setting-left-panel").performScrollTo().assertIsOff()
+        click("setting-left-panel")
+        assertTrue(prefs.leftPanel)
+        rule.onNodeWithTag("setting-left-panel").assertIsOn()
+        click("setting-left-panel")
+        assertEquals(false, prefs.leftPanel)
     }
 
     @Test fun themePickerListsBundledPacks() {

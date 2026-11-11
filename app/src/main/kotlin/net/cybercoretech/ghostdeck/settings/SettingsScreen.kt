@@ -162,10 +162,19 @@ private fun MainPage(
     StepperRow("Grid rows", layout.grid.rows, ROWS, "grid-rows") { d -> onGrid { it.copy(rows = (it.rows + d).coerceIn(ROWS)) } }
     StepperRow("Dock slots", layout.dock.items.size, DOCK, "dock-slots") { d -> onDockSlots { (it + d).coerceIn(DOCK) } }
 
+    ToggleRow("Left panel", "Swipe right on the first page for a panel of glanceable tiles.", prefs.leftPanel, "setting-left-panel") {
+        onPrefs { p -> p.copy(leftPanel = it) }
+    }
+
     SectionTitle("Icons")
-    ChoiceRow("System default", "iconpack-system", selected = prefs.iconPack == null) { onPrefs { it.copy(iconPack = null) } }
-    iconPacks.forEach { ip ->
-        ChoiceRow(ip.label, "iconpack-${ip.packageName}", selected = prefs.iconPack == ip.packageName) { onPrefs { it.copy(iconPack = ip.packageName) } }
+    ChoiceRow("System", "iconstyle-system", selected = prefs.iconStyle == "system") { onPrefs { it.copy(iconStyle = "system", iconPack = null) } }
+    ChoiceRow("Icon pack", "iconstyle-pack", selected = prefs.iconStyle == "pack") { onPrefs { it.copy(iconStyle = "pack") } }
+    ChoiceRow("Spectral", "iconstyle-spectral", selected = prefs.iconStyle == "spectral") { onPrefs { it.copy(iconStyle = "spectral") } }
+    if (prefs.iconStyle == "pack") {
+        if (iconPacks.isEmpty()) Muted("No icon packs are installed. Apps a pack doesn't cover get Spectral icons.")
+        iconPacks.forEach { ip ->
+            ChoiceRow(ip.label, "iconpack-${ip.packageName}", selected = prefs.iconPack == ip.packageName) { onPrefs { it.copy(iconPack = ip.packageName) } }
+        }
     }
 
     SectionTitle("Notifications")
