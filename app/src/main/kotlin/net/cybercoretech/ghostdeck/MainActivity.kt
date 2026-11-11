@@ -1,10 +1,12 @@
 package net.cybercoretech.ghostdeck
 
+import android.Manifest
 import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.util.Log
 import android.graphics.Color
 import android.net.Uri
@@ -47,6 +49,10 @@ import kotlinx.coroutines.flow.SharedFlow
 import net.cybercoretech.ghostdeck.badges.BadgeListenerService
 import net.cybercoretech.ghostdeck.edit.setHidden
 import net.cybercoretech.ghostdeck.home.HomeScreen
+import net.cybercoretech.ghostdeck.model.ItemIds
+import net.cybercoretech.ghostdeck.widgets.host.WidgetBindCoordinator
+import net.cybercoretech.ghostdeck.widgets.host.WidgetProviders
+import net.cybercoretech.ghostdeck.widgets.placeTile
 import net.cybercoretech.ghostdeck.model.AppItem
 import net.cybercoretech.ghostdeck.model.AppKey
 import net.cybercoretech.ghostdeck.model.FolderItem
@@ -97,6 +103,10 @@ internal fun LoadingBox(ground: androidx.compose.ui.graphics.Color) {
 
 internal val LoadingGroundKey = androidx.compose.ui.semantics.SemanticsPropertyKey<androidx.compose.ui.graphics.Color>("LoadingGround")
 private var androidx.compose.ui.semantics.SemanticsPropertyReceiver.loadingGround by LoadingGroundKey
+
+private const val REQUEST_CONFIGURE_WIDGET = 0x57AD
+private const val STATE_BIND_ID = "widget_bind_id"
+private const val STATE_BIND_SPAN = "widget_bind_span"
 
 class MainActivity : ComponentActivity() {
     private val _homePresses = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -168,6 +178,51 @@ class MainActivity : ComponentActivity() {
 
     // Onboarding ends whether or not the user accepted the role: they were asked, and Settings is not the place to nag.
     private val roleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { finishOnboarding() }
+
+    /**
+     * READ_CALENDAR is asked for in exactly two places: right after the user adds a Next event tile, and when they tap
+     * that tile's "Allow calendar" button. Never at startup. A refusal is final until they tap the button again.
+     */
+    private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { calendarVersion++ }
+
+    private fun calendarGranted() = checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestCalendar() {
+        if (calendarGranted()) return
+        runCatching { calendarPermission.launch(Manifest.permission.READ_CALENDAR) }
+    }
+
+    /** Bumped when the calendar answer comes back, so the home tree (and the Next event tile) reads the grant again. */
+    private var calendarVersion by mutableIntStateOf(0)
+
+    private val widgetBindPermission: androidx.activity.result.ActivityResultLauncher<Intent> = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        bindCoordinator.onBindResult(result.resultCode == RESULT_OK)
+    }
+
+    /** One bind at a time. The flow lives in the container, so it survives this activity being recreated. */
+    private val bindCoordinator: WidgetBindCoordinator by lazy {
+        WidgetBindCoordinator(
+            flow = container.bindFlow,
+            launchBind = { widgetBindPermission.launch(it) },
+            launchConfigure = { id -> container.widgetHost.host.startAppWidgetConfigureActivityForResult(this, id, 0, REQUEST_CONFIGURE_WIDGET, null) },
+            addWidget = { item, sx, sy, done -> viewModel.addWidget(item, sx, sy, done) },
+            onFailed = { Toast.makeText(this, it, Toast.LENGTH_SHORT).show() },
+        )
+    }
+
+    // A widget's configure screen can only be started by the host, with a request code, so its result comes here.
+    @Deprecated("Needed for AppWidgetHost.startAppWidgetConfigureActivityForResult")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQUEST_CONFIGURE_WIDGET) bindCoordinator.onConfigureResult(resultCode == RESULT_OK)
+        else @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // The in-flight id and its span ride along. After process death the flow is gone and the host id is deleted as an orphan.
+        container.bindFlow.inFlightId?.let { outState.putInt(STATE_BIND_ID, it) }
+        outState.putIntArray(STATE_BIND_SPAN, intArrayOf(bindCoordinator.pendingSpan.first, bindCoordinator.pendingSpan.second))
+    }
 
     private val diagnosticsExport = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) writeDiagnostics(uri)
@@ -242,6 +297,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Widget edits (quick notes, stack position, Remove on an unavailable widget) are transforms on the current layout.
         container.layoutSink = viewModel::updateLayout
+        container.calendarRequest = ::requestCalendar
+        savedInstanceState?.getIntArray(STATE_BIND_SPAN)?.takeIf { it.size == 2 }?.let { bindCoordinator.restore(it[0] to it[1]) }
+        // An id that was in flight when the process died: the host still holds it and the orphan cleanup deletes it.
+        savedInstanceState?.takeIf { it.containsKey(STATE_BIND_ID) && container.bindFlow.inFlightId == null }
+            ?.let { Log.d("Ghostdeck", "widget bind lost to process death (id ${it.getInt(STATE_BIND_ID)}); left to orphan cleanup") }
         applyBarStyle(darkIcons = false)
         // Colour hints need no permission (unlike reading wallpaper pixels).
         wallpaperManager()?.let { wm ->
@@ -283,7 +343,7 @@ class MainActivity : ComponentActivity() {
                     HomeSettingsHost(showSettings = settingsOpen, home = {
                     // Re-create the home tree when the icon source changes so every icon is re-requested.
                     // The theme pack too: Spectral tints follow it.
-                    key(state.prefs.iconPack, state.prefs.iconStyle, state.prefs.themePack) {
+                    key(state.prefs.iconPack, state.prefs.iconStyle, state.prefs.themePack, calendarVersion) {
                         HomeScreen(
                             state = state,
                             pack = pack,
@@ -299,6 +359,16 @@ class MainActivity : ComponentActivity() {
                             onSwipeUp = {}, // Command Bar arrives in a later milestone
                             onSwipeDown = { expandNotificationShade(this) },
                             widgets = container.widgets,
+                            widgetProviders = { w, h -> WidgetProviders(this, w, h) },
+                            onAddTile = { kind ->
+                                placeTile(
+                                    kind, state.layout.grid, newId = { ItemIds.new() },
+                                    addWidget = { item, sx, sy, done -> viewModel.addWidget(item, sx, sy, done) },
+                                    calendarGranted = ::calendarGranted, requestCalendar = ::requestCalendar,
+                                )
+                            },
+                            onPickProvider = bindCoordinator::start,
+                            widgetBusy = bindCoordinator.busy,
                         )
                     }
                     }, settings = {

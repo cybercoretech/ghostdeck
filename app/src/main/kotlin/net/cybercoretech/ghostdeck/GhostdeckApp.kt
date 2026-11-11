@@ -80,6 +80,9 @@ class AppContainer(app: Application) {
     /** Where renderers send layout edits; MainActivity points it at the view model. Transforms, never snapshots. */
     @Volatile var layoutSink: ((Layout) -> Layout) -> Unit = {}
 
+    /** The Next event tile's "Allow calendar" button; MainActivity points it at its permission request. */
+    @Volatile var calendarRequest: () -> Unit = {}
+
     /** Every widget renderer and local Void relevance (spec 9.0, 2b.1). */
     val widgets: WidgetRegistry by lazy {
         buildWidgetRegistry(
@@ -89,6 +92,7 @@ class AppContainer(app: Application) {
             purposeOf = { provider -> purposes.of(ComponentName.unflattenFromString(provider)?.packageName.orEmpty()) },
             clock = System::currentTimeMillis,
             onLayoutChange = { layoutSink(it) },
+            onRequestCalendar = { calendarRequest() },
         )
     }
     /** Every catalog event first evicts the icons it makes stale, before the view model sees it. */
