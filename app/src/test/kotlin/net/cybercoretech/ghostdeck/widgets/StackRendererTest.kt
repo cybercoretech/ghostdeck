@@ -73,22 +73,29 @@ class StackRendererTest {
         }
     }
 
-    /** The shown member publishes its id as the content description of the node tagged "shownMember". */
     private fun SemanticsNodeInteraction.described() = fetchSemanticsNode().config[SemanticsProperties.ContentDescription].first()
+
+    /** The shown member is the one node tagged "shownMember:<id>"; the id is never a content description. */
+    private fun shownId(): String {
+        val ids = members.map { it.id }.filter { rule.onAllNodesWithTag("shownMember:$it").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, ids.size)
+        return ids.single()
+    }
 
     @Test fun swipeUpCyclesAndReportsIndex() {
         show(StackItem("s", members))
-        assertEquals("m0", rule.onNodeWithTag("shownMember").described())
+        assertEquals("m0", shownId())
         rule.onNodeWithTag("stack").performTouchInput { swipeUp() }
         rule.waitForIdle()
-        assertEquals("m1", rule.onNodeWithTag("shownMember").described())
+        assertEquals("m1", shownId())
         assertEquals(listOf("s" to 1), reported)
+        assertEquals("Widget stack, 2 of 4", rule.onNodeWithTag("stackDots").described())
     }
 
     @Test fun dotsShowPosition() {
         show(StackItem("s", members, shownIndex = 2))
         assertEquals(4, rule.onAllNodesWithTag("stackDot").fetchSemanticsNodes().size)
-        assertEquals("Widget 3 of 4", rule.onNodeWithTag("stackDots").described())
+        assertEquals("Widget stack, 3 of 4", rule.onNodeWithTag("stackDots").described())
     }
 
     @Test fun onlyShownAndNeighbourComposed() {
@@ -105,7 +112,7 @@ class StackRendererTest {
         show(StackItem("s", members, shownIndex = 1, pinned = true))
         rule.onNodeWithTag("stack").performTouchInput { swipeUp() }
         rule.waitForIdle()
-        assertEquals("m1", rule.onNodeWithTag("shownMember").described())
+        assertEquals("m1", shownId())
         assertTrue(reported.isEmpty())
     }
 }

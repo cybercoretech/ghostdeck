@@ -14,7 +14,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import net.cybercoretech.ghostdeck.ui.theme.HAUNT_MS
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -66,23 +71,37 @@ fun LeftPanel(items: List<Item>, registry: WidgetRegistry, onClose: () -> Unit, 
 
 @Composable
 private fun PanelSlot(item: Item, registry: WidgetRegistry, reduceMotion: Boolean) {
+    val void = item.isVoid()
     val relevance by remember(item, registry) { registry.relevance.relevance(item) }
-        .collectAsState(if (item.isVoid()) Relevance(false, null) else Relevance(true, null))
-    val shown = relevance.relevant || !item.isVoid()
+        .collectAsStateWithLifecycle(if (void) Relevance(false, null) else Relevance(true, null))
+    val shown = relevance.relevant || !void
+    // Stay composed through the Haunt fade-out, then drop the widget; the cell is reserved either way.
+    var composed by remember { mutableStateOf(shown) }
+    var lastReason by remember { mutableStateOf(relevance.reason) }
+    if (shown && relevance.reason != null) lastReason = relevance.reason
+    LaunchedEffect(shown, reduceMotion) {
+        if (shown) composed = true
+        else {
+            if (!reduceMotion) delay(HAUNT_MS.toLong())
+            composed = false
+        }
+    }
     val ctx = WidgetContext(DpSize(320.dp, SLOT_HEIGHT), pageVisible = shown, reduceMotion = reduceMotion, editing = false)
     Column(Modifier.fillMaxWidth().testTag("panelSlot:${item.id}")) {
         Box(Modifier.fillMaxWidth().height(SLOT_HEIGHT)) {
-            if (shown) {
-                WidgetSlot(item, ctx, registry, Modifier.fillMaxSize().haunt(true, HauntEdge.LEFT, reduceMotion))
+            if (composed || shown) {
+                val m = if (void) Modifier.haunt(shown, HauntEdge.LEFT, reduceMotion) else Modifier
+                WidgetSlot(item, ctx, registry, Modifier.fillMaxSize().then(m))
             }
         }
         // The reason line always takes its height when the item can be Void, so the layout never shifts.
-        if (item.isVoid()) {
+        if (void) {
             Text(
-                if (shown) relevance.reason.orEmpty() else "",
+                if (composed || shown) lastReason.orEmpty() else "",
                 Modifier.padding(top = 4.dp).height(20.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
             )
         }
     }

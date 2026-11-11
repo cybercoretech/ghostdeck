@@ -5,6 +5,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.flow
+import net.cybercoretech.ghostdeck.ui.theme.LocalMotionPolicy
+import net.cybercoretech.ghostdeck.ui.theme.MotionPolicy
+import net.cybercoretech.ghostdeck.ui.theme.HAUNT_MS
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -57,9 +64,16 @@ class LeftPanelTest {
     private val c = TileItem("c", TileKind.BATTERY)
     private var closed = 0
 
-    private fun show(items: List<Item>) = rule.setContent {
-        GhostdeckTheme(ThemeRepository(context).load("ghostdeck")) {
-            LeftPanel(items, registry, onClose = { closed++ })
+    private fun policy(reduce: Boolean) = object : MotionPolicy {
+        override val reduceMotion = reduce
+        override val powerSave = false
+    }
+
+    private fun show(items: List<Item>, reduce: Boolean = true) = rule.setContent {
+        CompositionLocalProvider(LocalMotionPolicy provides policy(reduce)) {
+            GhostdeckTheme(ThemeRepository(context).load("ghostdeck")) {
+                LeftPanel(items, registry, onClose = { closed++ })
+            }
         }
     }
 
@@ -86,5 +100,41 @@ class LeftPanelTest {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
         assertEquals(1, closed)
+    }
+
+    @Test fun voidWidgetFadesOutWhenNoLongerRelevant() {
+        relevant.value = Relevance(true, "surfaced because a meeting is under 15 min away")
+        rule.mainClock.autoAdvance = false
+        show(listOf(a, v, c), reduce = false)
+        rule.mainClock.advanceTimeBy(HAUNT_MS + 100L)
+        rule.onNodeWithText("tile void").assertExists()
+        val before = rule.onNodeWithText("tile c").getUnclippedBoundsInRoot().top
+        relevant.value = Relevance(false, null)
+        rule.mainClock.advanceTimeBy(HAUNT_MS / 2L)
+        rule.onNodeWithText("tile void").assertExists()
+        rule.onNodeWithText("surfaced because a meeting is under 15 min away").assertExists()
+        rule.mainClock.advanceTimeBy(HAUNT_MS + 100L)
+        rule.onNodeWithText("tile void").assertDoesNotExist()
+        rule.onNodeWithTag("panelSlot:void").assertExists()
+        assertEquals(before, rule.onNodeWithText("tile c").getUnclippedBoundsInRoot().top)
+    }
+
+    @Test fun signalsNotCollectedWhenStopped() {
+        var active = 0
+        registry.relevance = RelevanceSource {
+            flow {
+                active++
+                try { emit(Relevance(true, null)); awaitCancellation() } finally { active-- }
+            }
+        }
+        show(listOf(v))
+        rule.waitForIdle()
+        assertEquals(1, active)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        rule.waitForIdle()
+        assertEquals(0, active)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        rule.waitForIdle()
+        assertEquals(1, active)
     }
 }

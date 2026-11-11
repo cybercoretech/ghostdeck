@@ -90,7 +90,7 @@ class StackRenderer(
             key(m.id) {
                 WidgetSlot(
                     m, ctx, registry,
-                    Modifier.fillMaxSize().testTag("shownMember").semantics { contentDescription = m.id },
+                    Modifier.fillMaxSize().testTag("shownMember:${m.id}"),
                 )
             }
             if (count > 1) Dots(count, shown, Modifier.align(Alignment.CenterEnd).padding(end = 6.dp))
@@ -102,7 +102,7 @@ class StackRenderer(
         val on = MaterialTheme.colorScheme.primary
         val off = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
         Column(
-            modifier.testTag("stackDots").semantics { contentDescription = "Widget ${shown + 1} of $count" },
+            modifier.testTag("stackDots").semantics { contentDescription = "Widget stack, ${shown + 1} of $count" },
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
         ) {
             repeat(count) { i ->
