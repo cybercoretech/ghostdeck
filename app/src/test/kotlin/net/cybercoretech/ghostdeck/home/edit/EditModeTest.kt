@@ -135,6 +135,24 @@ class EditModeTest {
         rule.onAllNodesWithTag("app-picker").assertCountEquals(0)
     }
 
+    @Test fun addWidgetsOpensTheUnifiedPicker() {
+        val picked = mutableListOf<TileKind>()
+        val pack = ThemeRepository(ctx).load("ghostdeck")
+        rule.setContent {
+            HomeScreen(
+                state = HomeUiState(layout, apps, emptySet(), editing = true),
+                pack = pack, launcher = launcher, icons = FakeIcons(), homePresses = emptyFlow(),
+                onPageChanged = {}, onSwipeUp = {}, onSwipeDown = {}, widgets = widgetRegistry,
+                onAddTile = { picked += it },
+            )
+        }
+        rule.onNodeWithTag("edit-add-widgets").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("widget-picker").assertIsDisplayed()
+        rule.onNodeWithTag("widget-tile-BATTERY").performClick()
+        assertEquals(listOf(TileKind.BATTERY), picked)
+        rule.onAllNodesWithTag("widget-picker").assertCountEquals(0)
+    }
+
     @Test fun longPressOnItemOpensMenuAndLaunchesNothing() {
         show()
         longPressAndDrag("item-a", null)

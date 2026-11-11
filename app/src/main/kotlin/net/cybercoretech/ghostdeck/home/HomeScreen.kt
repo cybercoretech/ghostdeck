@@ -66,6 +66,12 @@ import net.cybercoretech.ghostdeck.edit.DropOutcome
 import net.cybercoretech.ghostdeck.edit.placeFirstFree
 import net.cybercoretech.ghostdeck.edit.setHidden
 import net.cybercoretech.ghostdeck.home.edit.AppPickerSheet
+import net.cybercoretech.ghostdeck.home.edit.WidgetPickerSheet
+import net.cybercoretech.ghostdeck.model.SUB
+import net.cybercoretech.ghostdeck.widgets.host.ProviderEntry
+import net.cybercoretech.ghostdeck.widgets.host.WidgetProviderSource
+import net.cybercoretech.ghostdeck.widgets.host.clampToProviderMin
+import net.cybercoretech.ghostdeck.widgets.host.pickableProviders
 import net.cybercoretech.ghostdeck.home.edit.DragLayer
 import net.cybercoretech.ghostdeck.home.edit.EditBar
 import net.cybercoretech.ghostdeck.home.edit.EditCallbacks
@@ -139,6 +145,14 @@ fun HomeScreen(
     onTileComposed: ((String) -> Unit)? = null,
     /** Renderers and Void relevance for widgets; AppContainer's in the app. */
     widgets: WidgetRegistry? = null,
+    /** Builds the provider source for the real cell size in dp; null means no Android widgets are offered. */
+    widgetProviders: ((cellWidthDp: Int, cellHeightDp: Int) -> WidgetProviderSource)? = null,
+    /** A built-in tile was chosen in the widget picker. */
+    onAddTile: (TileKind) -> Unit = {},
+    /** An Android widget was chosen in the widget picker; the activity runs the bind flow. */
+    onPickProvider: (ProviderEntry) -> Unit = {},
+    /** True while a bind is in flight: the picker's Android widget rows are disabled. */
+    widgetBusy: Boolean = false,
 ) {
     GhostdeckTheme(pack) {
         val registry = widgets ?: remember { WidgetRegistry() }
@@ -148,6 +162,7 @@ fun HomeScreen(
         var openFolderId by remember { mutableStateOf<String?>(null) }
         var menu by remember { mutableStateOf<MenuTarget?>(null) }
         var showPicker by remember { mutableStateOf(false) }
+        var showWidgetPicker by remember { mutableStateOf(false) }
         var rootWidth by remember { mutableIntStateOf(0) }
         var panelOpen by remember { mutableStateOf(false) }
         val panelEnabled = state.prefs.leftPanel && !state.editing
@@ -168,6 +183,24 @@ fun HomeScreen(
             systemAppsVersion++
         }
         LaunchedEffect(state.layout, session.isDragging) { session.sync(state.layout) }
+
+        // Android widget providers: read off the main thread when edit mode starts or the picker opens, at the real cell size.
+        val density = LocalDensity.current
+        val previewPx = with(density) { 48.dp.roundToPx() }
+        var providerSource by remember { mutableStateOf<WidgetProviderSource?>(null) }
+        var providers by remember { mutableStateOf<List<ProviderEntry>>(emptyList()) }
+        val latestProviders by rememberUpdatedState(providers)
+        LaunchedEffect(widgetProviders, state.editing, showWidgetPicker) {
+            val factory = widgetProviders ?: return@LaunchedEffect
+            if (!state.editing && !showWidgetPicker) return@LaunchedEffect
+            val grid = state.layout.grid
+            val rect = session.geometry.grids.values.firstOrNull()
+            val cellW = rect?.let { (it.width / grid.cols / density.density).toInt() }?.takeIf { it > 0 } ?: 80
+            val cellH = rect?.let { (it.height / grid.rows / density.density).toInt() }?.takeIf { it > 0 } ?: 100
+            val source = factory(cellW, cellH)
+            providerSource = source
+            providers = withContext(Dispatchers.IO) { runCatching { source.list() }.getOrDefault(emptyList()) }
+        }
         // While dragging, one extra empty page at the end is a drop target for a new page.
         val pageCount = layoutPageCount + if (session.isDragging) 1 else 0
         val pagerState = rememberPagerState(initialPage = state.currentPage.coerceIn(0, pageCount - 1)) { pageCount }
@@ -181,8 +214,8 @@ fun HomeScreen(
         }
         val callbacks = rememberUpdatedState(
             EditCallbacks(
-                enabled = menu == null && !showPicker && !panelOpen,
-                allowEmptyLongPress = menu == null && !showPicker && openFolderId == null && !panelOpen,
+                enabled = menu == null && !showPicker && !showWidgetPicker && !panelOpen,
+                allowEmptyLongPress = menu == null && !showPicker && !showWidgetPicker && openFolderId == null && !panelOpen,
                 grid = state.layout.grid,
                 fineByDefault = state.prefs.fineGrid,
                 resolve = { state.layout.findItem(it) },
@@ -228,6 +261,7 @@ fun HomeScreen(
                 openFolderId = null
                 menu = null
                 showPicker = false
+                showWidgetPicker = false
                 panelOpen = false
                 if (latestEditing) latestDoneEditing()
                 if (latestReduceMotion) pagerState.scrollToPage(0) else pagerState.animateScrollToPage(0)
@@ -235,10 +269,11 @@ fun HomeScreen(
         }
         LaunchedEffect(pagerState) { snapshotFlow { pagerState.settledPage }.collect(onPageChanged) }
         // Back closes the topmost layer: item menu, picker, folder sheet, then edit mode.
-        BackHandler(enabled = menu != null || showPicker || openFolderId != null || state.editing) {
+        BackHandler(enabled = menu != null || showPicker || showWidgetPicker || openFolderId != null || state.editing) {
             when {
                 menu != null -> menu = null
                 showPicker -> showPicker = false
+                showWidgetPicker -> showWidgetPicker = false
                 openFolderId != null -> openFolderId = null
                 else -> onDoneEditing()
             }
@@ -274,7 +309,14 @@ fun HomeScreen(
                 shownTiles = shownTiles, onTileComposed = onTileComposed,
                 widgets = registry, editing = state.editing, reduceMotion = reduceMotion,
                 onResize = if (!state.editing) null else { id, sx, sy ->
-                    latestLayoutChange { l -> (l.setSpan(id, sx, sy) as? LayoutResult.Ok)?.layout ?: l }
+                    latestLayoutChange { l ->
+                        // An Android widget can't be made smaller than its provider allows.
+                        val min = (l.findItem(id) as? AppWidgetItem)?.let { w ->
+                            latestProviders.firstOrNull { it.provider.flattenToString() == w.provider && it.userSerial == w.userSerial }?.minResizeCells
+                        }
+                        val (cols, rows) = if (min == null) sx / SUB to sy / SUB else clampToProviderMin(sx / SUB, sy / SUB, min)
+                        (l.setSpan(id, cols * SUB, rows * SUB) as? LayoutResult.Ok)?.layout ?: l
+                    }
                 },
                 onStackShown = { stackId, memberId ->
                     latestLayoutChange { l ->
@@ -306,7 +348,7 @@ fun HomeScreen(
         ) {
             AmbientOrbs(Modifier.fillMaxSize())
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)) {
-                if (state.editing) EditBar(session, onAddApps = { showPicker = true }, onDone = onDoneEditing, onSettings = onOpenSettings)
+                if (state.editing) EditBar(session, onAddApps = { showPicker = true }, onAddWidgets = { showWidgetPicker = true }, onDone = onDoneEditing, onSettings = onOpenSettings)
                 HorizontalPager(pagerState, Modifier.weight(1f).fillMaxWidth()) { page ->
                     val shown = state.layout.pages.getOrNull(page) ?: Page().takeIf { page == layoutPageCount }
                     // Read here, so a page change recomposes only the pages, not the whole screen.
@@ -348,6 +390,18 @@ fun HomeScreen(
                     // Decided inside the transform, on the layout that is current when it runs.
                     onToggleHidden = { key -> onLayoutChange { l -> l.setHidden(key, key !in l.hidden) } },
                     onDismiss = { showPicker = false },
+                )
+            }
+            if (showWidgetPicker) {
+                val pickable = remember(providers, state.unavailableUsers) { pickableProviders(providers, state.unavailableUsers) }
+                WidgetPickerSheet(
+                    providers = pickable,
+                    profiles = state.profiles,
+                    busy = widgetBusy,
+                    onPickTile = { kind -> showWidgetPicker = false; onAddTile(kind) },
+                    onPickProvider = { entry -> showWidgetPicker = false; onPickProvider(entry) },
+                    onDismiss = { showWidgetPicker = false },
+                    loadPreview = { entry -> providerSource?.preview(entry, previewPx) },
                 )
             }
             if (panelOpen) {

@@ -151,7 +151,7 @@ class EditSession(layout: Layout, private val canUninstall: (AppKey) -> Boolean)
     }
 }
 
-/** Top bar of edit mode: the Remove and Uninstall drop targets, "+ Apps" and "Done". */
+/** Top bar of edit mode: the Remove and Uninstall drop targets, "+ Widgets", "+ Apps" and "Done". */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditBar(
@@ -160,6 +160,7 @@ fun EditBar(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     onSettings: () -> Unit = {},
+    onAddWidgets: () -> Unit = {},
 ) {
     val tokens = LocalTokens.current
     val geometry = session.geometry
@@ -181,6 +182,7 @@ fun EditBar(
         }
         FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
             BarText("Settings", "edit-settings", tokens.muted, onSettings)
+            BarText("+ Widgets", "edit-add-widgets", tokens.accent, onAddWidgets)
             BarText("+ Apps", "edit-add-apps", tokens.accent, onAddApps)
             BarText("Done", "edit-done", tokens.text, onDone)
         }
