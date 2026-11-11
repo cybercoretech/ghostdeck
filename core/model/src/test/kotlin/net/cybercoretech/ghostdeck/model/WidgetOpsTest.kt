@@ -124,4 +124,24 @@ class WidgetOpsTest {
         val r = ok(l.unstack("s", "a"))
         assertEquals("a", r.pages[0].placed.single().item.id)
     }
+
+    @Test fun setTileNoteUpdatesTopLevelAndStackMembers() {
+        val note = TileItem("n", TileKind.QUICK_NOTE)
+        val inStack = TileItem("m", TileKind.QUICK_NOTE)
+        var l = ok(Layout().place(note, 0, cell(0, 0, 2, 2)))
+        l = ok(l.place(StackItem("s", listOf(inStack, tile("c"))), 0, cell(2, 0, 2, 2)))
+        l = ok(l.setTileNote("n", "milk"))
+        l = ok(l.setTileNote("m", "eggs"))
+        assertEquals("milk", (l.findItem("n") as TileItem).note)
+        assertEquals("eggs", (l.findItem("m") as TileItem).note)
+        assertEquals(Err(InvalidTarget), l.setTileNote("c", "x"))
+        assertEquals(Err(UnknownItem), l.setTileNote("nope", "x"))
+    }
+
+    @Test fun setStackShownClampsToMembers() {
+        val l = Layout(pages = listOf(Page(listOf(Placed(StackItem("s", listOf(tile("a"), tile("b"))), cell(0, 0, 2, 1))))))
+        assertEquals(1, (ok(l.setStackShown("s", 1)).findItem("s") as StackItem).shownIndex)
+        assertEquals(1, (ok(l.setStackShown("s", 9)).findItem("s") as StackItem).shownIndex)
+        assertEquals(Err(UnknownItem), l.setStackShown("x", 0))
+    }
 }

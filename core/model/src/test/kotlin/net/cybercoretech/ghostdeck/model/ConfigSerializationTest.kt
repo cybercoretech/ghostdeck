@@ -98,4 +98,13 @@ class ConfigSerializationTest {
         walk(Json.parseToJsonElement(text))
         return out
     }
+
+    @Test fun m2PrefsDefaultOffAndRoundTrip() {
+        val m1Prefs = """{"iconPack":null,"badges":false,"onboardingDone":true}"""
+        val p = GhostdeckJson.decodeFromString<Prefs>(m1Prefs)
+        assertEquals("system", p.iconStyle)
+        assertEquals(false, p.leftPanel)
+        val on = p.copy(iconStyle = "spectral", leftPanel = true)
+        assertEquals(on, GhostdeckJson.decodeFromString<Prefs>(GhostdeckJson.encodeToString(on)))
+    }
 }

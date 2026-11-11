@@ -370,3 +370,27 @@ fun Layout.setWidgetVisibility(itemId: String, v: WidgetVisibility): LayoutResul
         copy(pages = pages.map { page -> Page(page.placed.map { Placed(apply(it.item), it.cell) }) }),
     )
 }
+
+/** Maps every top-level grid item and stack member through [f]. */
+private fun Layout.mapWidgets(f: (Item) -> Item): Layout = copy(
+    pages = pages.map { page ->
+        Page(page.placed.map { p ->
+            val item = f(p.item)
+            Placed(if (item is StackItem) item.copy(members = item.members.map(f)) else item, p.cell)
+        })
+    },
+)
+
+/** Saves the text of a quick-note tile, on the grid or inside a stack. */
+fun Layout.setTileNote(itemId: String, text: String): LayoutResult {
+    val item = findItem(itemId) ?: return LayoutResult.Err(LayoutError.UnknownItem)
+    if (item !is TileItem || item.kind != TileKind.QUICK_NOTE) return LayoutResult.Err(LayoutError.InvalidTarget)
+    return LayoutResult.Ok(mapWidgets { if (it.id == itemId && it is TileItem) it.copy(note = text) else it })
+}
+
+/** Remembers which member a stack shows (clamped to its members). */
+fun Layout.setStackShown(stackId: String, index: Int): LayoutResult {
+    val item = findItem(stackId) as? StackItem ?: return LayoutResult.Err(LayoutError.UnknownItem)
+    val i = index.coerceIn(0, (item.members.size - 1).coerceAtLeast(0))
+    return LayoutResult.Ok(mapWidgets { if (it.id == stackId && it is StackItem) it.copy(shownIndex = i) else it })
+}

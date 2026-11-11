@@ -31,6 +31,10 @@ data class Prefs(
     val labsUnlocked: Boolean = false,
     /** Labs: outlines every grid cell on the home screen. */
     val debugGridBounds: Boolean = false,
+    /** `system`, `pack` or `spectral` (spec 2b.7). A pack chosen in M1 keeps applying under `system` until changed. */
+    val iconStyle: String = "system",
+    /** Ghostdeck's own panel, one swipe right of page 1 (spec 6.4). Off by default. */
+    val leftPanel: Boolean = false,
 )
 
 @Serializable
