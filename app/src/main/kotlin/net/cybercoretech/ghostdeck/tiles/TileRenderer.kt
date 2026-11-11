@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -86,11 +87,11 @@ internal fun TileColumn(modifier: Modifier, content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun TileLabel(text: String) {
+internal fun TileLabel(text: String, maxLines: Int = 1) {
     Text(
         text,
         style = TextStyle(fontFamily = GhostdeckFonts.ui, fontSize = 11.sp, color = LocalTokens.current.muted),
-        maxLines = 1,
+        maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
     )
 }
@@ -120,3 +121,7 @@ internal fun TileDetail(text: String) {
         overflow = TextOverflow.Ellipsis,
     )
 }
+
+/** One merged node with a spoken summary (spec 13), so TalkBack reads the tile as a single item. */
+internal fun Modifier.tileDescription(text: String): Modifier =
+    semantics(mergeDescendants = true) { contentDescription = text }

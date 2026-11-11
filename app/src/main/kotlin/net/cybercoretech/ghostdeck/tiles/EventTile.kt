@@ -27,9 +27,19 @@ internal fun EventTile(sources: TileSources, ctx: WidgetContext, onRequestCalend
             sources.nextEvent.collect { value = EventState(sources.calendarGranted(), it) }
         }
     }
-    TileColumn(modifier) {
+    val e = state.event
+    val whenText = when {
+        e == null -> ""
+        e.allDay -> stringResource(R.string.tile_event_all_day)
+        else -> TileFormat.time(e.startMs)
+    }
+    val desc = when {
+        !state.granted -> stringResource(R.string.tile_event_grant_text)
+        e == null -> stringResource(R.string.tile_event_none)
+        else -> stringResource(R.string.tile_desc_event, e.title, whenText)
+    }
+    TileColumn(modifier.tileDescription(desc)) {
         TileLabel(stringResource(R.string.tile_event_label))
-        val e = state.event
         when {
             !state.granted -> {
                 TileDetail(stringResource(R.string.tile_event_grant_text))
@@ -43,7 +53,7 @@ internal fun EventTile(sources: TileSources, ctx: WidgetContext, onRequestCalend
             e == null -> TileValue(stringResource(R.string.tile_event_none), compact = true)
             else -> {
                 TileValue(e.title, compact = true)
-                TileDetail(if (e.allDay) stringResource(R.string.tile_event_all_day) else TileFormat.time(e.startMs))
+                TileDetail(whenText)
             }
         }
     }

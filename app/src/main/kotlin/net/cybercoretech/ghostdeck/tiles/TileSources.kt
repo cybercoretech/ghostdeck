@@ -124,6 +124,8 @@ class AndroidTileSources(context: Context) : TileSources {
             override fun onLost(n: Network) { trySend(NetworkKind.NONE) }
         }
         val registered = try {
+            // The callback stays silent when there is no default network at registration, so seed the state.
+            trySend(networkKindOf(cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }))
             cm.registerDefaultNetworkCallback(callback)
             true
         } catch (_: SecurityException) {

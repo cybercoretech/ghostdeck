@@ -42,6 +42,19 @@ class TileSourcesTest {
         assertEquals(NetworkKind.NONE, networkKindOf(caps()))
     }
 
+    @Test fun systemInfoEmitsWhenOffline() = runBlocking {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        @Suppress("DEPRECATION")
+        context.sendStickyBroadcast(
+            android.content.Intent(android.content.Intent.ACTION_BATTERY_CHANGED)
+                .putExtra(android.os.BatteryManager.EXTRA_LEVEL, 50).putExtra(android.os.BatteryManager.EXTRA_SCALE, 100),
+        )
+        shadowOf(cm).setActiveNetworkInfo(null)
+        shadowOf(cm).setDefaultNetworkActive(false)
+        val info = kotlinx.coroutines.withTimeout(5_000) { AndroidTileSources(context).system.first() }
+        assertEquals(NetworkKind.NONE, info.network)
+    }
+
     @Test fun eventFlowEmptyWithoutPermission() = runBlocking {
         val sources = AndroidTileSources(context)
         assertFalse(sources.calendarGranted())

@@ -11,18 +11,19 @@ import net.cybercoretech.ghostdeck.widgets.WidgetContext
 internal fun BatteryTile(sources: TileSources, ctx: WidgetContext, modifier: Modifier) {
     val info by sources.battery.collectWhenVisible(null, ctx.pageVisible)
     val b = info
-    TileColumn(modifier) {
+    val state = when {
+        b == null -> ""
+        !b.charging -> stringResource(R.string.tile_battery_not_charging)
+        b.timeToFullMs != null -> stringResource(R.string.tile_battery_charging_full, TileFormat.duration(b.timeToFullMs))
+        else -> stringResource(R.string.tile_battery_charging)
+    }
+    val desc = if (b == null) stringResource(R.string.tile_battery_label)
+    else stringResource(R.string.tile_desc_battery, b.pct.toString(), state)
+    TileColumn(modifier.tileDescription(desc)) {
         TileLabel(stringResource(R.string.tile_battery_label))
         if (b != null) {
             TileValue(TileFormat.percent(b.pct), ctx.compact)
-            val toFull = b.timeToFullMs
-            TileDetail(
-                when {
-                    !b.charging -> stringResource(R.string.tile_battery_not_charging)
-                    toFull != null -> stringResource(R.string.tile_battery_charging_full, TileFormat.duration(toFull))
-                    else -> stringResource(R.string.tile_battery_charging)
-                },
-            )
+            TileDetail(state)
         }
     }
 }

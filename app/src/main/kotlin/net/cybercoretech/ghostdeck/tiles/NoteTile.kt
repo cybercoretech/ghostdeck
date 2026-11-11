@@ -16,6 +16,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -43,6 +45,7 @@ internal fun NoteTile(item: TileItem, changed: (String, String) -> Unit, modifie
     }
     DisposableEffect(item.id) { onDispose { if (dirty) report() } }
 
+    val noteLabel = stringResource(R.string.tile_note_label)
     val style = TextStyle(fontFamily = GhostdeckFonts.ui, fontSize = 14.sp, color = tokens.text)
     Box(modifier.fillMaxSize().padding(TilePad)) {
         BasicTextField(
@@ -53,7 +56,7 @@ internal fun NoteTile(item: TileItem, changed: (String, String) -> Unit, modifie
             },
             textStyle = style,
             cursorBrush = SolidColor(tokens.accent),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().semantics { contentDescription = noteLabel },
             decorationBox = { inner ->
                 if (text.isEmpty()) {
                     Text(stringResource(R.string.tile_note_hint), style = style.copy(color = tokens.muted))

@@ -23,4 +23,10 @@
     <string name="tile_network_wifi">Wi-Fi</string>
     <string name="tile_network_cellular">Mobile data</string>
     <string name="tile_network_none">Offline</string>
+    <string name="tile_note_label">Quick note</string>
+    <string name="tile_desc_clock">%1$s, %2$s</string>
+    <string name="tile_desc_alarm">Next alarm %1$s</string>
+    <string name="tile_desc_battery">Battery %1$s percent, %2$s</string>
+    <string name="tile_desc_event">Next event %1$s, %2$s</string>
+    <string name="tile_desc_system">System. Battery %1$s percent, %2$s. Storage %3$s used, %4$s free. RAM %5$s of %6$s in use. Uptime %7$s. Network %8$s.</string>
 </resources>
