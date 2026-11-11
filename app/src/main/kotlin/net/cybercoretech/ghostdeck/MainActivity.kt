@@ -282,7 +282,8 @@ class MainActivity : ComponentActivity() {
                 else -> {
                     HomeSettingsHost(showSettings = settingsOpen, home = {
                     // Re-create the home tree when the icon source changes so every icon is re-requested.
-                    key(state.prefs.iconPack, state.prefs.iconStyle) {
+                    // The theme pack too: Spectral tints follow it.
+                    key(state.prefs.iconPack, state.prefs.iconStyle, state.prefs.themePack) {
                         HomeScreen(
                             state = state,
                             pack = pack,

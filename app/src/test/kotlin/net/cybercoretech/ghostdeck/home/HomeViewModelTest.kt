@@ -288,4 +288,18 @@ class HomeViewModelTest {
         assertEquals("the bind flow may be told placed(id) only after the save", true, savedWhenCalled)
         assertEquals(cell(0, 0, 2, 1), saved().pages[0].placed.single().cell)
     }
+
+    @Test fun m1ConfigWithPackMigratesToPackStyle() {
+        store.save(GhostdeckConfig(
+            decks = listOf(Deck("home", "Home", "home", layout = Layout())), activeDeckId = "home",
+            prefs = net.cybercoretech.ghostdeck.model.Prefs(iconPack = "com.pack"),
+        ))
+        val vm = vm()
+        assertEquals("pack", vm.state.value.prefs.iconStyle)
+        assertEquals("pack", (store.load() as LoadResult.Loaded).config.prefs.iconStyle)
+
+        // Once migrated, a later choice of "system" with the pack still set is kept.
+        vm.updatePrefs { it.copy(iconStyle = "system") }
+        assertEquals("system", vm().state.value.prefs.iconStyle)
+    }
 }

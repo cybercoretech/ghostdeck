@@ -13,6 +13,7 @@ import net.cybercoretech.ghostdeck.model.TileKind
 import net.cybercoretech.ghostdeck.model.WidgetVisibility
 import net.cybercoretech.ghostdeck.widgets.Relevance
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FakeSignals : SignalInputs {
@@ -97,5 +98,15 @@ class LocalRelevanceTest {
         assertEquals(no, flow.first())
         s.headphones.value = true
         assertEquals(true, flow.first().relevant)
+    }
+
+    @Test fun purposeLookupNotCalledOnMainThread() {
+        val threads = mutableListOf<Thread>()
+        val r = LocalRelevance(s, { threads += Thread.currentThread(); Purpose.LOOK }, { 0L })
+        val flow = r.relevance(aw("media/.Widget"))
+        assertEquals("building the flow (during composition) looks nothing up", 0, threads.size)
+        s.headphones.value = true
+        assertEquals(Relevance(true, "surfaced because headphones are connected"), runBlocking { flow.first() })
+        assertTrue("looked up on a background thread", threads.single() != Thread.currentThread())
     }
 }

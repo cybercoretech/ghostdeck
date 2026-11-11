@@ -1,6 +1,12 @@
 package net.cybercoretech.ghostdeck.void
 
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
@@ -32,6 +38,7 @@ class LocalRelevance(
     private val inputs: SignalInputs,
     private val purposeOf: (provider: String) -> Purpose,
     @Suppress("unused") private val clock: () -> Long,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : RelevanceSource {
 
     override fun relevance(item: Item): Flow<Relevance> = when (item) {
@@ -58,9 +65,13 @@ class LocalRelevance(
         else -> flowOf(NOT_NOW)
     }
 
+    /** The purpose lookup can hit the package manager, so it runs on [io] when collected, never while building the flow. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun media(item: AppWidgetItem): Flow<Relevance> =
-        if (purposeOf(item.provider) != Purpose.LOOK) flowOf(NOT_NOW)
-        else inputs.headphones.map { if (it) Relevance(true, "surfaced because headphones are connected") else NOT_NOW }
+        flow { emit(purposeOf(item.provider)) }.flowOn(io).flatMapLatest { purpose ->
+            if (purpose != Purpose.LOOK) flowOf(NOT_NOW)
+            else inputs.headphones.map { if (it) Relevance(true, "surfaced because headphones are connected") else NOT_NOW }
+        }
 
     /** A stack is surfaced when any member is; the first relevant member's reason is shown. */
     private fun stack(item: StackItem): Flow<Relevance> {

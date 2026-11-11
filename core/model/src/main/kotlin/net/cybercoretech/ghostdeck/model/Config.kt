@@ -31,11 +31,20 @@ data class Prefs(
     val labsUnlocked: Boolean = false,
     /** Labs: outlines every grid cell on the home screen. */
     val debugGridBounds: Boolean = false,
-    /** `system`, `pack` or `spectral` (spec 2b.7). A pack chosen in M1 keeps applying under `system` until changed. */
+    /** `system`, `pack` or `spectral` (spec 2b.7), honoured strictly: `system` never applies [iconPack]. */
     val iconStyle: String = "system",
     /** Ghostdeck's own panel, one swipe right of page 1 (spec 6.4). Off by default. */
     val leftPanel: Boolean = false,
+    /** Set once the M2 load migration ran (an M1 [iconPack] became `iconStyle = "pack"`), so it never runs again. */
+    val iconStyleMigrated: Boolean = false,
 )
+
+/** M1 had no icon style: a chosen pack simply applied. Keeps that look by moving such configs to the `pack` style, once. */
+fun Prefs.migrateIconStyle(): Prefs = when {
+    iconStyleMigrated -> this
+    iconPack != null && iconStyle == "system" -> copy(iconStyle = "pack", iconStyleMigrated = true)
+    else -> copy(iconStyleMigrated = true)
+}
 
 @Serializable
 data class GhostdeckConfig(

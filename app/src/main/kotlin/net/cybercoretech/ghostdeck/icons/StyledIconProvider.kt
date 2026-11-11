@@ -5,9 +5,10 @@ import kotlinx.coroutines.flow.StateFlow
 import net.cybercoretech.ghostdeck.model.AppKey
 
 /**
- * Picks the icon source per `Prefs.iconStyle` (spec 2b.7): `spectral` draws every app as a Spectral tile; otherwise a
- * chosen icon pack applies (also under `system`, so a pack picked in M1 keeps working) and system icons are the rest.
- * [pack] is expected to fall back to Spectral for apps the pack doesn't cover. All three share one base cache, so
+ * Picks the icon source strictly per `Prefs.iconStyle` (spec 2b.7): `system` is always system icons (a configured pack
+ * is ignored), `spectral` draws every app as a Spectral tile, and `pack` uses the chosen pack, which falls back to
+ * Spectral for apps it doesn't cover; with no pack chosen every app is uncovered, so Spectral. M1 configs that had
+ * a pack are migrated to `pack` once on load (HomeViewModel). All three share one base cache, so
  * invalidating [pack] (which delegates down the chain) and reading [system]'s generation cover everything.
  */
 class StyledIconProvider(
@@ -19,9 +20,9 @@ class StyledIconProvider(
 ) : IconProvider {
     override val generation: StateFlow<Int> get() = system.generation
 
-    override fun icon(key: AppKey, sizePx: Int): ImageBitmap = when {
-        style() == STYLE_SPECTRAL -> spectral.icon(key, sizePx)
-        iconPack() != null -> pack.icon(key, sizePx)
+    override fun icon(key: AppKey, sizePx: Int): ImageBitmap = when (style()) {
+        STYLE_SPECTRAL -> spectral.icon(key, sizePx)
+        STYLE_PACK -> if (iconPack() != null) pack.icon(key, sizePx) else spectral.icon(key, sizePx)
         else -> system.icon(key, sizePx)
     }
 
@@ -32,5 +33,6 @@ class StyledIconProvider(
 
     companion object {
         const val STYLE_SPECTRAL = "spectral"
+        const val STYLE_PACK = "pack"
     }
 }

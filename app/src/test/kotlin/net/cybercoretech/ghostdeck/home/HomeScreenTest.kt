@@ -61,6 +61,8 @@ import net.cybercoretech.ghostdeck.testutil.TestSignals
 import net.cybercoretech.ghostdeck.widgets.Relevance
 import net.cybercoretech.ghostdeck.widgets.RelevanceSource
 import net.cybercoretech.ghostdeck.widgets.WidgetRegistry
+import net.cybercoretech.ghostdeck.widgets.StackRenderer
+import net.cybercoretech.ghostdeck.model.StackItem
 import net.cybercoretech.ghostdeck.widgets.buildWidgetRegistry
 import androidx.compose.ui.platform.testTag
 import org.junit.Assert.assertEquals
@@ -622,5 +624,25 @@ class HomeScreenTest {
         val after = changes.fold(current) { l, f -> f(l) }
         assertEquals("buy milk", (after.findItem("n") as TileItem).note)
         assertTrue(after.findItem("x") != null)
+    }
+
+    @Test fun lockedPrivateStackMemberIsNotRendered() {
+        val r = registry()
+        r.register(StackItem::class, StackRenderer(r) { _, _ -> })
+        val bank = AppWidgetItem("bank", 4, "com.bank/.W", userSerial = 11)
+        val stack = StackItem("s", listOf(bank, TileItem("clock", TileKind.CLOCK), TileItem("bat", TileKind.BATTERY)), shownIndex = 0)
+        val allHidden = StackItem("h", listOf(bank.copy(id = "b1", appWidgetId = 5), bank.copy(id = "b2", appWidgetId = 6)))
+        showWidgets(
+            page(Placed(stack, cell(0, 0, 2, 2)), Placed(allHidden, cell(2, 0, 2, 2))), r,
+            unavailable = setOf(11L), profiles = mapOf(0L to ProfileKind.PERSONAL, 11L to ProfileKind.PRIVATE),
+        )
+        rule.onAllNodesWithText("tile bank").assertCountEquals(0)
+        rule.onNodeWithText("tile clock").assertIsDisplayed()
+        repeat(3) {
+            rule.onNodeWithTag("widget-s").performTouchInput { swipeUp() }
+            rule.onAllNodesWithText("tile bank").assertCountEquals(0)
+        }
+        rule.onAllNodesWithText("tile b1").assertCountEquals(0)
+        rule.onAllNodesWithText("tile b2").assertCountEquals(0)
     }
 }

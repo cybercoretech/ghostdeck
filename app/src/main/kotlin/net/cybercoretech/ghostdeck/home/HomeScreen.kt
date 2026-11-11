@@ -84,6 +84,7 @@ import net.cybercoretech.ghostdeck.model.StackItem
 import net.cybercoretech.ghostdeck.model.TileItem
 import net.cybercoretech.ghostdeck.model.remove
 import net.cybercoretech.ghostdeck.model.setSpan
+import net.cybercoretech.ghostdeck.model.setStackShown
 import net.cybercoretech.ghostdeck.model.setWidgetVisibility
 import net.cybercoretech.ghostdeck.model.unstack
 import net.cybercoretech.ghostdeck.model.setSwipeUp
@@ -274,6 +275,12 @@ fun HomeScreen(
                 widgets = registry, editing = state.editing, reduceMotion = reduceMotion,
                 onResize = if (!state.editing) null else { id, sx, sy ->
                     latestLayoutChange { l -> (l.setSpan(id, sx, sy) as? LayoutResult.Ok)?.layout ?: l }
+                },
+                onStackShown = { stackId, memberId ->
+                    latestLayoutChange { l ->
+                        val i = (l.findItem(stackId) as? StackItem)?.members?.indexOfFirst { it.id == memberId } ?: -1
+                        if (i < 0) l else (l.setStackShown(stackId, i) as? LayoutResult.Ok)?.layout ?: l
+                    }
                 },
             )
         }

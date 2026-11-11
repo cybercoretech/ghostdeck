@@ -425,4 +425,13 @@ class EditModeTest {
         rule.onNodeWithTag("menu-always").performClick()
         assertEquals(WidgetVisibility.ALWAYS, (changes.single()(voided).findItem("t1") as TileItem).visibility)
     }
+
+    @Test fun dropInPlaceKeepsPosition() {
+        val wide = Layout(pages = listOf(Page(listOf(Placed(TileItem("w", TileKind.SYSTEM), cell(0, 1, 4, 2))))))
+        show(editing = true, layout = wide)
+        // Grab the centre of a 4x2 widget and wiggle without leaving its cell: it lands where it was.
+        longPressAndDrag("widget-w", Offset(30f, 0f))
+        val after = changes.single()(wide)
+        assertEquals(cell(0, 1, 4, 2), after.pages[0].placed.single().cell)
+    }
 }

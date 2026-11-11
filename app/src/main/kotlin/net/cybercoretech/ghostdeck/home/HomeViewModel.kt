@@ -31,6 +31,7 @@ import net.cybercoretech.ghostdeck.model.SUB
 import net.cybercoretech.ghostdeck.model.allAppWidgetIds
 import net.cybercoretech.ghostdeck.model.findItem
 import net.cybercoretech.ghostdeck.model.firstFreeCell
+import net.cybercoretech.ghostdeck.model.migrateIconStyle
 import net.cybercoretech.ghostdeck.model.place
 import net.cybercoretech.ghostdeck.platform.DefaultAppsResolver
 import net.cybercoretech.ghostdeck.widgets.host.WidgetHostOps
@@ -75,7 +76,10 @@ class HomeViewModel(
     /** True when [config] is the user's real layout (read, or freshly created), so orphan ids can be judged against it. */
     private fun load(): Boolean {
         when (val result = store.load()) {
-            is LoadResult.Loaded -> publish(result.config, null)
+            is LoadResult.Loaded -> {
+                val migrated = result.config.copy(prefs = result.config.prefs.migrateIconStyle())
+                publish(migrated, null, save = migrated != result.config)
+            }
             LoadResult.Missing -> publish(freshConfig(), null, save = true)
             // The unreadable file may still hold widgets: their ids are not orphans just because we couldn't read them.
             is LoadResult.Corrupt -> {
@@ -127,6 +131,7 @@ class HomeViewModel(
     private fun freshConfig(): GhostdeckConfig = GhostdeckConfig(
         decks = listOf(Deck("home", "Home", "home", layout = defaultLayout(defaults.resolve()))),
         activeDeckId = "home",
+        prefs = Prefs(iconStyleMigrated = true),
     )
 
     private fun publish(next: GhostdeckConfig, issue: String?, save: Boolean = false) {
@@ -201,7 +206,9 @@ class HomeViewModel(
                     if (saved) publish(next, null)
                 }
             }
-            withContext(Dispatchers.Main) { onCommitted(ok && config?.activeDeck()?.layout?.findItem(item.id) != null) }
+            // Decided here on io (the only thread that touches config), then handed to the main thread.
+            val committed = ok && config?.activeDeck()?.layout?.findItem(item.id) != null
+            withContext(Dispatchers.Main) { onCommitted(committed) }
         }
     }
 

@@ -69,6 +69,8 @@ import net.cybercoretech.ghostdeck.ui.theme.haunt
 import net.cybercoretech.ghostdeck.widgets.Relevance
 import net.cybercoretech.ghostdeck.widgets.WidgetContext
 import net.cybercoretech.ghostdeck.widgets.WidgetSlot
+import net.cybercoretech.ghostdeck.widgets.WidgetRegistry
+import net.cybercoretech.ghostdeck.widgets.StackRenderer
 
 private val MAX_ICON = 56.dp
 private const val ICON_FRACTION = 0.6f
@@ -163,6 +165,9 @@ private fun WidgetCell(
         Box(modifier)
         return
     }
+    // A stack never shows a hidden member (a locked Private Space widget): it is drawn without them.
+    val drawn = remember(item, env.unavailableUsers, env.profiles) { env.visibleStack(item) }
+    val slotRegistry = remember(drawn, item, env.widgets, env.onStackShown) { env.registryFor(item, drawn) }
     val void = item.voidCapable()
     val relevance by remember(item, env.widgets) { env.widgets.relevance.relevance(item) }
         .collectAsStateWithLifecycle(Relevance(relevant = !void, reason = null))
@@ -207,7 +212,7 @@ private fun WidgetCell(
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (composed || shown) {
                     val haunt = if (void) Modifier.haunt(shown, HauntEdge.BOTTOM, env.reduceMotion) else Modifier
-                    WidgetSlot(item, ctx, env.widgets, Modifier.fillMaxSize().then(haunt))
+                    WidgetSlot(drawn, ctx, slotRegistry, Modifier.fillMaxSize().then(haunt))
                 }
             }
             if (void) {
@@ -225,6 +230,33 @@ private fun WidgetCell(
         if (env.editing && onResize != null && shown) {
             ResizeHandle(item, cell, sub, grid, onResize, Modifier.align(Alignment.BottomEnd))
         }
+    }
+}
+
+/**
+ * [item] as it may be drawn: a stack loses its hidden members, and if the member it shows is hidden it shows the
+ * next visible one. A stack with every member hidden is already Hidden as a whole (its cell stays reserved).
+ */
+private fun TileEnv.visibleStack(item: Item): Item {
+    if (item !is StackItem) return item
+    val visible = item.members.filter { stateOf(it) != TileState.Hidden }
+    if (visible.size == item.members.size || visible.isEmpty()) return item
+    val n = item.members.size
+    val start = item.shownIndex.coerceIn(0, n - 1)
+    val shown = (0 until n).map { item.members[(start + it) % n] }.first { stateOf(it) != TileState.Hidden }
+    return item.copy(members = visible, shownIndex = visible.indexOf(shown))
+}
+
+/**
+ * The registry a cell draws with. A filtered stack gets its own StackRenderer whose swipes are reported by member
+ * id, so the stored index points into the full member list, not the filtered one.
+ */
+private fun TileEnv.registryFor(item: Item, drawn: Item): WidgetRegistry {
+    if (drawn === item || drawn !is StackItem) return widgets
+    val report = onStackShown
+    return WidgetRegistry().also { r ->
+        r.relevance = widgets.relevance
+        r.register(StackItem::class, StackRenderer(widgets) { id, i -> drawn.members.getOrNull(i)?.let { report?.invoke(id, it.id) } })
     }
 }
 

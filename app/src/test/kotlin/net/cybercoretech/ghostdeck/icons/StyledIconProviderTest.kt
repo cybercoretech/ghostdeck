@@ -1,6 +1,5 @@
 package net.cybercoretech.ghostdeck.icons
 
-import androidx.compose.ui.graphics.ImageBitmap
 import net.cybercoretech.ghostdeck.home.FakeIcons
 import net.cybercoretech.ghostdeck.model.AppKey
 import org.junit.Assert.assertEquals
@@ -27,14 +26,16 @@ class StyledIconProviderTest {
         style = "spectral"
         assertEquals("spectral", which())
         style = "pack"
-        assertEquals("a pack style with no pack chosen falls back to system icons", "system", which())
+        assertEquals("a pack style with no pack: every app is uncovered, so Spectral tiles", "spectral", which())
         iconPack = "com.pack"
         assertEquals("pack", which())
-        style = "system"
-        assertEquals("a pack chosen in M1 keeps applying under the system style", "pack", which())
         style = "spectral"
         assertEquals("spectral", which())
     }
 
-    @Suppress("unused") private fun unused(b: ImageBitmap) = b
+    @Test fun systemStyleIgnoresConfiguredPack() {
+        style = "system"
+        iconPack = "com.pack"
+        assertEquals("system", which())
+    }
 }

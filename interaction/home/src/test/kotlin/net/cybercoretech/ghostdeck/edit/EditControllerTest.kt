@@ -287,4 +287,23 @@ class EditControllerTest {
         c.startDrag(DragSource.Existing("a"))
         assertFalse(c.hover(DropZone.OnItem("t1")))
     }
+
+    @Test fun wideWidgetGrabbedAtCentreClampsIntoGrid() {
+        val wide = Layout(pages = listOf(Page(listOf(Placed(TileItem("w", TileKind.SYSTEM), cell(0, 0, 4, 2))))))
+        val c = EditController(wide)
+        // Grabbed at its centre: 4 sub-units right of its left edge, 2 below its top.
+        c.startDrag(DragSource.Existing("w"), grab = 4 to 2)
+        // Finger at sub-unit 9 of a 10-wide grid: the widget would start at 5 and overflow, so it clamps to 2.
+        assertTrue(c.hover(DropZone.OnTarget(Target.Grid(0, Cell(9, 6)))))
+        assertEquals(cell(1, 2, 4, 2), c.layoutAfter(c.drop()).pages[0].placed.single().cell)
+        assertEquals(cell(1, 2, 4, 2), EditController(wide).also { it.startDrag(DragSource.Existing("w"), grab = 4 to 2) }.dropCell(Cell(9, 6)))
+    }
+
+    @Test fun grabOffsetIsSubtractedForWidgets() {
+        val c = EditController(widgets)
+        c.startDrag(DragSource.Existing("t1"), grab = 2 to 2)
+        // The finger is where it grabbed: the widget stays put.
+        assertTrue(c.hover(DropZone.OnTarget(Target.Grid(0, Cell(2, 2)))))
+        assertEquals(cell(0, 0, 2, 2), c.layoutAfter(c.drop()).pages[0].placed.single { it.item.id == "t1" }.cell)
+    }
 }

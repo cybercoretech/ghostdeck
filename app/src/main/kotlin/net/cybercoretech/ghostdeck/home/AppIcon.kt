@@ -123,6 +123,8 @@ data class TileEnv(
     val reduceMotion: Boolean = false,
     /** Edit mode: resizes a grid widget to a new span in sub-units. */
     val onResize: ((itemId: String, spanX: Int, spanY: Int) -> Unit)? = null,
+    /** A stack drawn without its hidden members reports the member it now shows by id, so the index maps back. */
+    val onStackShown: ((stackId: String, memberId: String) -> Unit)? = null,
 )
 
 /** Colour of the soft dark halo behind light home text and dots, so they read on any wallpaper (as Launcher3 does). */

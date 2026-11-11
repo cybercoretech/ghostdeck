@@ -35,7 +35,8 @@ sealed interface BindStep {
  * allocated id so nothing leaks into the host. One flow instance handles one widget.
  */
 class WidgetBindFlow(private val host: WidgetHostOps, private val manager: WidgetManagerOps) {
-    private var id: Int? = null
+    /** Read from the io thread by orphan cleanup. */
+    @Volatile private var id: Int? = null
     private var provider: ComponentName? = null
     private var user: UserHandle? = null
     private var finished = false

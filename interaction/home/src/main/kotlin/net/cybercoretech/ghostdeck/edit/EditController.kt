@@ -62,13 +62,17 @@ class EditController(initial: Layout, private val canUninstall: (AppKey) -> Bool
     private var pending: DropOutcome = DropOutcome.Cancelled
     private var zone: DropZone = DropZone.None
 
+    /** Where the finger grabbed the dragged widget, in sub-units from its top-left (icons ignore it). */
+    private var grab: Pair<Int, Int> = 0 to 0
+
     /** Adopts a layout that changed from outside (catalog events, a menu action) and ends any drag. */
     fun resetTo(layout: Layout) {
         this.layout = layout
         cancel()
     }
 
-    fun startDrag(source: DragSource) {
+    fun startDrag(source: DragSource, grab: Pair<Int, Int> = 0 to 0) {
+        this.grab = grab
         dragging = source
         zone = DropZone.None
         pending = DropOutcome.Cancelled
@@ -77,7 +81,7 @@ class EditController(initial: Layout, private val canUninstall: (AppKey) -> Bool
     /** True when dropping in [zone] right now would change something valid. */
     fun hover(zone: DropZone): Boolean {
         this.zone = zone
-        pending = evaluate(dragging, zone, layout, fine)
+        pending = evaluate(dragging, zone, layout, fine, grab)
         return pending is DropOutcome.Updated || pending is DropOutcome.UninstallRequested
     }
 
@@ -90,7 +94,8 @@ class EditController(initial: Layout, private val canUninstall: (AppKey) -> Bool
         val source = dragging
         val zone = zone
         val fine = fine
-        return { current -> (evaluate(source, zone, current, fine) as? DropOutcome.Updated)?.layout ?: current }
+        val grab = grab
+        return { current -> (evaluate(source, zone, current, fine, grab) as? DropOutcome.Updated)?.layout ?: current }
     }
 
     fun drop(): DropOutcome {
@@ -101,6 +106,7 @@ class EditController(initial: Layout, private val canUninstall: (AppKey) -> Bool
     }
 
     fun cancel() {
+        grab = 0 to 0
         dragging = null
         zone = DropZone.None
         pending = DropOutcome.Cancelled
@@ -112,7 +118,26 @@ class EditController(initial: Layout, private val canUninstall: (AppKey) -> Bool
     private fun snap(rawSubX: Int, rawSubY: Int, fine: Boolean): Pair<Int, Int> =
         if (fine) rawSubX to rawSubY else Math.floorDiv(rawSubX, SUB) * SUB to Math.floorDiv(rawSubY, SUB) * SUB
 
-    private fun evaluate(source: DragSource?, zone: DropZone, layout: Layout, fine: Boolean): DropOutcome {
+    /**
+     * The cell a grid drop with the finger at raw half-cell [raw] lands on: for a widget, its own span, moved back by
+     * the grab offset and kept inside the grid; then snapped. The drag ghost uses this too, so it never disagrees.
+     */
+    fun dropCell(raw: Cell): Cell = targetCell(raw, dragging, layout, fine, grab)
+
+    private fun targetCell(raw: Cell, source: DragSource?, layout: Layout, fine: Boolean, grab: Pair<Int, Int>): Cell {
+        val id = when (source) {
+            is DragSource.Existing -> source.itemId
+            is DragSource.New, null -> null
+        }
+        val span = id?.takeIf { layout.findItem(it)?.isWidget == true }?.let { layout.gridSpanOf(it) }
+            ?: return snap(raw.x, raw.y, fine).let { (x, y) -> raw.copy(x = x, y = y) }
+        val maxX = (layout.grid.cols * SUB - span.first).coerceAtLeast(0)
+        val maxY = (layout.grid.rows * SUB - span.second).coerceAtLeast(0)
+        val (x, y) = snap((raw.x - grab.first).coerceIn(0, maxX), (raw.y - grab.second).coerceIn(0, maxY), fine)
+        return Cell(x, y, span.first, span.second)
+    }
+
+    private fun evaluate(source: DragSource?, zone: DropZone, layout: Layout, fine: Boolean, grab: Pair<Int, Int>): DropOutcome {
         source ?: return DropOutcome.Cancelled
         // A new item is staged on a trailing page so every drop reduces to moving an existing item.
         val (base, id, item) = when (source) {
@@ -135,11 +160,8 @@ class EditController(initial: Layout, private val canUninstall: (AppKey) -> Bool
             is DropZone.OnTarget -> when (val t = zone.target) {
                 is Target.Grid -> {
                     if (t.page > layout.pages.size) return DropOutcome.Rejected(LayoutError.OutOfBounds)
-                    val (x, y) = snap(t.cell.x, t.cell.y, fine)
-                    // A widget keeps its own span; the zone's cell is icon-sized.
-                    val span = if (item.isWidget) base.gridSpanOf(id) else null
-                    val cell = t.cell.copy(x = x, y = y, spanX = span?.first ?: t.cell.spanX, spanY = span?.second ?: t.cell.spanY)
-                    base.move(id, t.copy(cell = cell))
+                    // A widget keeps its own span and the grab offset; the zone's cell is icon-sized.
+                    base.move(id, t.copy(cell = targetCell(t.cell, source, base, fine, grab)))
                 }
                 else -> base.move(id, t)
             }
