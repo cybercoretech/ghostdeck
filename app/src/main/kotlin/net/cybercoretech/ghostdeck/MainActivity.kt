@@ -45,6 +45,12 @@ import kotlinx.coroutines.flow.SharedFlow
 import net.cybercoretech.ghostdeck.badges.BadgeListenerService
 import net.cybercoretech.ghostdeck.edit.setHidden
 import net.cybercoretech.ghostdeck.home.HomeScreen
+import net.cybercoretech.ghostdeck.model.AppItem
+import net.cybercoretech.ghostdeck.model.AppKey
+import net.cybercoretech.ghostdeck.model.FolderItem
+import net.cybercoretech.ghostdeck.model.Item
+import net.cybercoretech.ghostdeck.model.Layout
+import net.cybercoretech.ghostdeck.model.Purpose
 import net.cybercoretech.ghostdeck.home.HomeViewModel
 import net.cybercoretech.ghostdeck.onboarding.OnboardingScreen
 import net.cybercoretech.ghostdeck.platform.HomeRole
@@ -61,6 +67,21 @@ import net.cybercoretech.ghostdeck.ui.theme.LocalMotionPolicy
 import net.cybercoretech.ghostdeck.ui.theme.rememberMotionPolicy
 import net.cybercoretech.ghostdeck.ui.theme.rememberThemePack
 import net.cybercoretech.ghostdeck.ui.theme.tokensFor
+
+/** Per-app purpose overrides stored on home items, for Spectral tints. */
+internal fun Layout.purposeOverrides(): Map<AppKey, Purpose> {
+    val out = HashMap<AppKey, Purpose>()
+    fun visit(item: Item?) {
+        when (item) {
+            is AppItem -> item.purposeOverride?.let { out[item.app] = it }
+            is FolderItem -> item.children.forEach(::visit)
+            else -> Unit
+        }
+    }
+    pages.forEach { p -> p.placed.forEach { visit(it.item) } }
+    dock.items.forEach(::visit)
+    return out
+}
 
 /** Shown until the config has been read: the pack's ground colour, so nothing flashes. */
 @androidx.compose.runtime.Composable
@@ -173,6 +194,17 @@ class MainActivity : ComponentActivity() {
         Settings.Secure.getString(contentResolver, "enabled_notification_listeners").orEmpty()
             .split(':').any { ComponentName.unflattenFromString(it)?.packageName == packageName }
 
+    // AppWidgets get updates only while home is started (spec 9.0.2).
+    override fun onStart() {
+        super.onStart()
+        runCatching { container.widgetHost.start() }
+    }
+
+    override fun onStop() {
+        runCatching { container.widgetHost.stop() }
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         notificationAccess = hasNotificationAccess()
@@ -199,6 +231,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Widget edits (quick notes, stack position, Remove on an unavailable widget) are transforms on the current layout.
+        container.layoutSink = viewModel::updateLayout
         applyBarStyle(darkIcons = false)
         // Colour hints need no permission (unlike reading wallpaper pixels).
         wallpaperManager()?.let { wm ->
@@ -216,8 +250,12 @@ class MainActivity : ComponentActivity() {
             val themes = container.themes
             val pack = rememberThemePack(themes, state.prefs.themePack, systemColorsVersion)
             val tokens = remember(pack) { tokensFor(pack) }
+            val overrides = remember(state.layout) { state.layout.purposeOverrides() }
             SideEffect {
                 container.iconPack = state.prefs.iconPack
+                container.iconStyle = state.prefs.iconStyle
+                container.themePack = pack
+                container.purposeOverrides = overrides
                 container.accentArgb = tokens.accent.toArgb()
             }
             LaunchedEffect(state.prefs.labsUnlocked) { labsUnlock.syncUnlocked(state.prefs.labsUnlocked) }
@@ -234,8 +272,8 @@ class MainActivity : ComponentActivity() {
                 )
                 else -> {
                     HomeSettingsHost(showSettings = settingsOpen, home = {
-                    // Re-create the home tree when the pack changes so every icon is re-requested.
-                    key(state.prefs.iconPack) {
+                    // Re-create the home tree when the icon source changes so every icon is re-requested.
+                    key(state.prefs.iconPack, state.prefs.iconStyle) {
                         HomeScreen(
                             state = state,
                             pack = pack,

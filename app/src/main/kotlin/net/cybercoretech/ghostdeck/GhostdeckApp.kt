@@ -1,6 +1,7 @@
 package net.cybercoretech.ghostdeck
 
 import android.app.Application
+import android.content.ComponentName
 import android.content.pm.ApplicationInfo
 import android.util.Log
 import java.io.File
@@ -15,7 +16,22 @@ import net.cybercoretech.ghostdeck.icons.AndroidIconProvider
 import net.cybercoretech.ghostdeck.icons.IconPackIconProvider
 import net.cybercoretech.ghostdeck.icons.IconPackRepository
 import net.cybercoretech.ghostdeck.icons.IconProvider
+import net.cybercoretech.ghostdeck.icons.SpectralIconProvider
+import net.cybercoretech.ghostdeck.icons.SpectralTint
+import net.cybercoretech.ghostdeck.icons.StyledIconProvider
 import net.cybercoretech.ghostdeck.icons.invalidateFor
+import net.cybercoretech.ghostdeck.icons.monochromeLayer
+import net.cybercoretech.ghostdeck.model.AppKey
+import net.cybercoretech.ghostdeck.model.Layout
+import net.cybercoretech.ghostdeck.model.Purpose
+import net.cybercoretech.ghostdeck.platform.AndroidAppPurposes
+import net.cybercoretech.ghostdeck.theme.ThemePack
+import net.cybercoretech.ghostdeck.tiles.AndroidTileSources
+import net.cybercoretech.ghostdeck.void.AndroidSignalInputs
+import net.cybercoretech.ghostdeck.widgets.WidgetRegistry
+import net.cybercoretech.ghostdeck.widgets.buildWidgetRegistry
+import net.cybercoretech.ghostdeck.widgets.host.GhostdeckWidgetHost
+import net.cybercoretech.ghostdeck.widgets.host.WidgetBindFlow
 import net.cybercoretech.ghostdeck.platform.AndroidAppCatalog
 import net.cybercoretech.ghostdeck.platform.AndroidAppLauncher
 import net.cybercoretech.ghostdeck.platform.AndroidDefaultApps
@@ -33,18 +49,55 @@ class AppContainer(app: Application) {
     @Volatile var accentArgb: Int = 0xFFA78BFA.toInt()
     /** Replaceable so tests can feed the System pack a different dynamic colour scheme. */
     @Volatile var themes: ThemeRepository = ThemeRepository(app)
+    /** `Prefs.iconStyle`, the theme pack (for Spectral tints) and per-app purpose overrides, pushed in from the UI state. */
+    @Volatile var iconStyle: String = "system"
+    @Volatile var themePack: ThemePack? = null
+    @Volatile var purposeOverrides: Map<AppKey, Purpose> = emptyMap()
+    val purposes = AndroidAppPurposes(app)
     private val baseIcons = AndroidIconProvider(app)
     val iconPacks = IconPackRepository(app)
-    val icons: IconProvider = IconPackIconProvider(
-        base = baseIcons, repo = iconPacks, context = app,
-        packProvider = { iconPack }, accent = { accentArgb }, fallbackDrawable = baseIcons::drawable,
+    private val spectralIcons = SpectralIconProvider(
+        base = baseIcons,
+        monochrome = { baseIcons.drawable(it).monochromeLayer() },
+        purpose = { key -> purposeOverrides[key] ?: purposes.of(key.packageName) },
+        tints = { SpectralTint.colors(themePack) },
     )
+    /** Apps the pack doesn't cover get Spectral tiles (spec 2b.7), replacing M1's accent-tinted monochrome fallback. */
+    private val packIcons = IconPackIconProvider(
+        base = spectralIcons, repo = iconPacks, context = app,
+        packProvider = { iconPack }, accent = { accentArgb }, fallbackDrawable = { null },
+    )
+    val icons: IconProvider = StyledIconProvider(
+        system = baseIcons, pack = packIcons, spectral = spectralIcons, style = { iconStyle }, iconPack = { iconPack },
+    )
+
+    /** Owns the AppWidgetHost; MainActivity starts and stops it with onStart/onStop. */
+    val widgetHost: GhostdeckWidgetHost by lazy { GhostdeckWidgetHost(app) }
+
+    /** One bind at a time (Task 8 drives it); its in-flight id is never deleted as an orphan. */
+    val bindFlow: WidgetBindFlow by lazy { WidgetBindFlow(widgetHost, widgetHost.managerOps()) }
+
+    /** Where renderers send layout edits; MainActivity points it at the view model. Transforms, never snapshots. */
+    @Volatile var layoutSink: ((Layout) -> Layout) -> Unit = {}
+
+    /** Every widget renderer and local Void relevance (spec 9.0, 2b.1). */
+    val widgets: WidgetRegistry by lazy {
+        buildWidgetRegistry(
+            source = widgetHost,
+            tiles = AndroidTileSources(app),
+            signals = AndroidSignalInputs(app),
+            purposeOf = { provider -> purposes.of(ComponentName.unflattenFromString(provider)?.packageName.orEmpty()) },
+            clock = System::currentTimeMillis,
+            onLayoutChange = { layoutSink(it) },
+        )
+    }
     /** Every catalog event first evicts the icons it makes stale, before the view model sees it. */
     val catalog: AppCatalog = IconInvalidatingCatalog(
         AndroidAppCatalog(app).let {
             if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) LoggingCatalog(it) else it
         },
         icons,
+        purposes,
     )
     val defaults: DefaultAppsResolver = AndroidDefaultApps(app)
 }
@@ -53,8 +106,16 @@ class GhostdeckApp : Application() {
     val container: AppContainer by lazy { AppContainer(this) }
 }
 
-private class IconInvalidatingCatalog(private val inner: AppCatalog, private val icons: IconProvider) : AppCatalog by inner {
-    override val events: Flow<CatalogEvent> = inner.events.onEach(icons::invalidateFor)
+private class IconInvalidatingCatalog(
+    private val inner: AppCatalog,
+    private val icons: IconProvider,
+    private val purposes: AndroidAppPurposes,
+) : AppCatalog by inner {
+    override val events: Flow<CatalogEvent> = inner.events.onEach { e ->
+        // An updated package may have changed category, so its purpose (and Spectral tint) is read again.
+        if (e is CatalogEvent.PackageUpserted) purposes.forget(e.packageName)
+        icons.invalidateFor(e)
+    }
 }
 
 /** Debug builds only: one log line per catalog event under tag Ghostdeck. */
