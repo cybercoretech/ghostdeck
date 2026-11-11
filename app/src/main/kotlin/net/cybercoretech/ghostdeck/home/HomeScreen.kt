@@ -83,6 +83,9 @@ import net.cybercoretech.ghostdeck.model.ShortcutItem
 import net.cybercoretech.ghostdeck.model.StackItem
 import net.cybercoretech.ghostdeck.model.TileItem
 import net.cybercoretech.ghostdeck.model.remove
+import net.cybercoretech.ghostdeck.model.setSpan
+import net.cybercoretech.ghostdeck.model.setWidgetVisibility
+import net.cybercoretech.ghostdeck.model.unstack
 import net.cybercoretech.ghostdeck.model.setSwipeUp
 import net.cybercoretech.ghostdeck.platform.AppShortcut
 import net.cybercoretech.ghostdeck.model.AppWidgetItem
@@ -257,6 +260,7 @@ fun HomeScreen(
         val shownTiles = remember { HashSet<String>() }
         // Remembered on its inputs: an unrelated recomposition (page change, edit chrome) must not recompose every tile.
         val draggingId = session.dragItem?.id
+        val latestLayoutChange by rememberUpdatedState(onLayoutChange)
         val env = remember(
             state.apps, state.unavailableUsers, state.profiles, state.prefs.swipeMarks, state.prefs.debugGridBounds, state.badges,
             launcher, icons, session, draggingId, shownTiles, onTileComposed, registry, state.editing, reduceMotion,
@@ -268,6 +272,9 @@ fun HomeScreen(
                 geometry = session.geometry, draggingId = draggingId,
                 shownTiles = shownTiles, onTileComposed = onTileComposed,
                 widgets = registry, editing = state.editing, reduceMotion = reduceMotion,
+                onResize = if (!state.editing) null else { id, sx, sy ->
+                    latestLayoutChange { l -> (l.setSpan(id, sx, sy) as? LayoutResult.Ok)?.layout ?: l }
+                },
             )
         }
         val thresholdPx = with(LocalDensity.current) { PAGE_SWIPE_DP.dp.toPx() }
@@ -432,13 +439,14 @@ private fun ItemMenuHost(
     val ownerKey = when (item) {
         is AppItem -> item.app
         is ShortcutItem -> item.ownerKey(state.apps)
+        // Widgets have no app shortcuts to look up.
         is FolderItem, is AppWidgetItem, is TileItem, is StackItem -> null
     }
     val title = when (item) {
         is AppItem -> item.customLabel ?: state.apps[item.app]?.label ?: item.app.packageName.substringAfterLast('.')
         is ShortcutItem -> item.label
         is FolderItem -> item.name
-        is AppWidgetItem, is TileItem, is StackItem -> item.id
+        is AppWidgetItem, is TileItem, is StackItem -> widgetTitle(item, state.apps)
     }
     val shortcuts by produceState(emptyList<AppShortcut>(), item.id) {
         value = ownerKey?.let { withContext(Dispatchers.Default) { launcher.shortcuts(it) } }.orEmpty()
@@ -467,6 +475,19 @@ private fun ItemMenuHost(
         onRemove = { onLayoutChange { it.remove(item.id) }; onClose() },
         onHide = { if (item is AppItem) onLayoutChange { it.setHidden(item.app, true) }; onClose() },
         onSwipeAction = { action -> onLayoutChange { (it.setSwipeUp(item.id, action) as? LayoutResult.Ok)?.layout ?: it } },
+        onVisibility = { v ->
+            onLayoutChange { (it.setWidgetVisibility(item.id, v) as? LayoutResult.Ok)?.layout ?: it }
+            onClose()
+        },
+        onUnstack = {
+            // Takes out the member the stack is showing, decided on the layout current when the edit runs.
+            onLayoutChange { l ->
+                val stack = l.findItem(item.id) as? StackItem
+                val member = stack?.members?.getOrNull(stack.shownIndex.coerceIn(0, stack.members.size - 1))
+                if (member == null) l else (l.unstack(item.id, member.id) as? LayoutResult.Ok)?.layout ?: l
+            }
+            onClose()
+        },
         onDismiss = onClose,
     )
 }

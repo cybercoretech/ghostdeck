@@ -37,6 +37,17 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.unit.dp
 import net.cybercoretech.ghostdeck.testutil.RobolectricMotion
 import net.cybercoretech.ghostdeck.ui.theme.ThemeRepository
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.Text
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.unit.width
+import net.cybercoretech.ghostdeck.model.StackItem
+import net.cybercoretech.ghostdeck.model.TileItem
+import net.cybercoretech.ghostdeck.model.TileKind
+import net.cybercoretech.ghostdeck.model.WidgetVisibility
+import net.cybercoretech.ghostdeck.widgets.WidgetRegistry
+import net.cybercoretech.ghostdeck.widgets.WidgetRenderer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -64,6 +75,12 @@ class EditModeTest {
     private val layout = Layout(pages = listOf(Page(listOf(Placed(AppItem("a", key("alpha")), cell(0, 0)), Placed(AppItem("b", key("beta")), cell(1, 0))))))
     private val apps = listOf("alpha", "beta").associate { key(it) to AppEntry(key(it), it.replaceFirstChar(Char::uppercase), ProfileKind.PERSONAL) }
 
+    private val widgetRegistry = WidgetRegistry().also { r ->
+        val renderer = WidgetRenderer { item, _, modifier -> Box(modifier) { Text("tile ${item.id}") } }
+        r.register(TileItem::class, renderer)
+        r.register(StackItem::class, renderer)
+    }
+
     private fun show(editing: Boolean = false, layout: Layout = this.layout, apps: Map<AppKey, AppEntry> = this.apps) {
         val pack = ThemeRepository(ctx).load("ghostdeck")
         rule.setContent {
@@ -72,6 +89,7 @@ class EditModeTest {
                 pack = pack, launcher = launcher, icons = FakeIcons(), homePresses = emptyFlow(),
                 onPageChanged = {}, onSwipeUp = {}, onSwipeDown = {},
                 onEmptyLongPress = { editTriggered++ }, onDoneEditing = { done++ }, onLayoutChange = { changes += it },
+                widgets = widgetRegistry,
             )
         }
     }
@@ -349,4 +367,62 @@ class EditModeTest {
     @Test fun uninstallTargetIsDisabledForASystemApp() = dragAppAndCheckUninstall(system = true)
 
     @Test fun uninstallTargetIsEnabledForAUserApp() = dragAppAndCheckUninstall(system = false)
+
+    // ---- M2 widgets -------------------------------------------------------
+
+    private val widgetLayout = Layout(pages = listOf(Page(listOf(
+        Placed(TileItem("t1", TileKind.CLOCK), cell(0, 0, 2, 2)),
+        Placed(TileItem("t2", TileKind.BATTERY), cell(2, 0, 2, 2)),
+    ))))
+
+    @Test fun widgetResizeHandlesInEditMode() {
+        val widgetLayout = Layout(pages = listOf(Page(listOf(
+            Placed(TileItem("t1", TileKind.CLOCK), cell(2, 0, 2, 2)),
+            Placed(TileItem("t2", TileKind.BATTERY), cell(0, 2, 2, 2)),
+        ))))
+        show(editing = true, layout = widgetLayout)
+        val grid = rule.onNodeWithTag("page-grid").getBoundsInRoot()
+        val cellW = with(rule.density) { (grid.width / 5).toPx() }
+        rule.onNodeWithTag("resize-t2").assertIsDisplayed().performTouchInput {
+            down(center)
+            moveBy(Offset(cellW, 0f))
+            moveBy(Offset(cellW, 0f))
+            up()
+        }
+        val resized = changes.single()(widgetLayout)
+        assertEquals("a 2x2 tile dragged two cells wider becomes 4x2", cell(0, 2, 4, 2), resized.pages[0].placed.single { it.item.id == "t2" }.cell)
+    }
+
+    @Test fun noResizeHandlesOutsideEditMode() {
+        show(editing = false, layout = widgetLayout)
+        rule.onAllNodesWithTag("resize-t2").assertCountEquals(0)
+    }
+
+    @Test fun dropWidgetOntoWidgetCreatesStack() {
+        show(editing = true, layout = widgetLayout)
+        val from = rule.onNodeWithTag("widget-t2").getBoundsInRoot()
+        val to = rule.onNodeWithTag("widget-t1").getBoundsInRoot()
+        val by = with(rule.density) { Offset(((to.left + to.right) / 2 - (from.left + from.right) / 2).toPx(), 0f) }
+        longPressAndDrag("widget-t2", by)
+        val stacked = changes.single()(widgetLayout)
+        val stack = stacked.pages[0].placed.single().item as StackItem
+        assertEquals(listOf("t1", "t2"), stack.members.map { it.id })
+    }
+
+    @Test fun itemMenuSetsAlwaysOrVoid() {
+        show(editing = true, layout = widgetLayout)
+        longPressAndDrag("widget-t1", null)
+        rule.onNodeWithTag("item-menu-title", useUnmergedTree = true).assertTextEquals("Clock")
+        rule.onNodeWithTag("menu-always").assertIsSelected()
+        rule.onNodeWithTag("menu-void").performClick()
+        assertEquals(WidgetVisibility.VOID, (changes.single()(widgetLayout).findItem("t1") as TileItem).visibility)
+        rule.onAllNodesWithTag("item-menu").assertCountEquals(0)
+
+        val voided = changes.single()(widgetLayout)
+        changes.clear()
+        rule.onNodeWithTag("widget-t1") // still placed
+        longPressAndDrag("widget-t1", null)
+        rule.onNodeWithTag("menu-always").performClick()
+        assertEquals(WidgetVisibility.ALWAYS, (changes.single()(voided).findItem("t1") as TileItem).visibility)
+    }
 }

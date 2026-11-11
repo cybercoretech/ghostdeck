@@ -44,6 +44,8 @@ import net.cybercoretech.ghostdeck.edit.DragSource
 import net.cybercoretech.ghostdeck.edit.DropOutcome
 import net.cybercoretech.ghostdeck.edit.DropZone
 import net.cybercoretech.ghostdeck.edit.EditController
+import net.cybercoretech.ghostdeck.edit.gridSpanOf
+import net.cybercoretech.ghostdeck.model.isWidget
 import net.cybercoretech.ghostdeck.home.ItemTile
 import net.cybercoretech.ghostdeck.home.TileEnv
 import net.cybercoretech.ghostdeck.model.AppItem
@@ -113,10 +115,14 @@ class EditSession(layout: Layout, private val canUninstall: (AppKey) -> Boolean)
         return Commit(outcome, transform)
     }
 
-    /** Where a drop at raw half-cell [cell] lands: the controller's own snapping, so the ghost never disagrees with the drop. */
+    /**
+     * Where a drop at raw half-cell [cell] lands: the controller's own snapping, so the ghost never disagrees with
+     * the drop. A dragged widget keeps its own span, as the controller does.
+     */
     fun snapped(cell: Cell): Cell {
         val (x, y) = controller.snap(cell.x, cell.y)
-        return cell.copy(x = x, y = y)
+        val span = dragItem?.takeIf { it.isWidget }?.let { controller.layout.gridSpanOf(it.id) }
+        return cell.copy(x = x, y = y, spanX = span?.first ?: cell.spanX, spanY = span?.second ?: cell.spanY)
     }
 
     fun cancel() {

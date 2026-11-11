@@ -19,6 +19,18 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import android.content.ComponentName
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import net.cybercoretech.ghostdeck.model.Cell
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -85,7 +97,7 @@ fun PageGrid(page: Page, grid: GridSize, env: TileEnv, modifier: Modifier = Modi
                 val h = subH * c.spanY
                 val at = Modifier.offset(subW * c.x, subH * c.y).size(w, h)
                 if (placed.item.isWidget) {
-                    WidgetCell(placed.item, env, DpSize(w, h), pageVisible, at)
+                    WidgetCell(placed.item, c, env, DpSize(w, h), DpSize(subW, subH), grid, pageVisible, at)
                 } else {
                     ItemTile(
                         item = placed.item, env = env, iconSize = minOf(w * ICON_FRACTION, h * ICON_FRACTION, MAX_ICON),
@@ -137,8 +149,11 @@ fun widgetTitle(item: Item, apps: Map<AppKey, AppEntry> = emptyMap()): String = 
 @Composable
 private fun WidgetCell(
     item: Item,
+    cell: Cell,
     env: TileEnv,
     size: DpSize,
+    sub: DpSize,
+    grid: GridSize,
     pageVisible: Boolean,
     modifier: Modifier,
 ) {
@@ -206,8 +221,73 @@ private fun WidgetCell(
                 )
             }
         }
+        val onResize = env.onResize
+        if (env.editing && onResize != null && shown) {
+            ResizeHandle(item, cell, sub, grid, onResize, Modifier.align(Alignment.BottomEnd))
+        }
     }
 }
+
+/** Tile sizes in whole cells (spec 9.1); AppWidgets and stacks take any whole-cell size. */
+private val TILE_SIZES = listOf(1 to 1, 2 to 1, 2 to 2, 4 to 1, 4 to 2)
+
+/** The whole-cell span a resize to [cols]×[rows] ends at for [item]: the nearest allowed tile size for tiles. */
+internal fun resizeTarget(item: Item, cols: Int, rows: Int, grid: GridSize): Pair<Int, Int> {
+    val c = cols.coerceIn(1, grid.cols)
+    val r = rows.coerceIn(1, grid.rows)
+    if (item !is TileItem) return c to r
+    return TILE_SIZES.filter { (tc, tr) -> tc <= grid.cols && tr <= grid.rows }
+        .minBy { (tc, tr) -> abs(tc - c) + abs(tr - r) }
+}
+
+/**
+ * The bottom-end corner handle of a widget in edit mode (spec 9.0: same handles for every source). Dragging it
+ * snaps to whole cells on release and reports the new span; the layout checks bounds and overlaps.
+ */
+@Composable
+private fun ResizeHandle(
+    item: Item,
+    cell: Cell,
+    sub: DpSize,
+    grid: GridSize,
+    onResize: (String, Int, Int) -> Unit,
+    modifier: Modifier,
+) {
+    val tokens = LocalTokens.current
+    val density = LocalDensity.current
+    val cellPx = with(density) { Offset((sub.width * SUB).toPx(), (sub.height * SUB).toPx()) }
+    val latestCell by rememberUpdatedState(cell)
+    val latestResize by rememberUpdatedState(onResize)
+    Box(
+        modifier.size(RESIZE_TOUCH).testTag("resize-${item.id}")
+            .semantics { contentDescription = "Resize ${widgetTitle(item)}" }
+            .pointerInput(item.id, cellPx, grid) {
+                var total = Offset.Zero
+                detectDragGestures(
+                    onDragStart = { total = Offset.Zero },
+                    onDragEnd = {
+                        val c = latestCell
+                        val cols = ((c.spanX * cellPx.x / SUB + total.x) / cellPx.x).roundToInt()
+                        val rows = ((c.spanY * cellPx.y / SUB + total.y) / cellPx.y).roundToInt()
+                        val (tc, tr) = resizeTarget(item, cols, rows, grid)
+                        if (tc * SUB != c.spanX || tr * SUB != c.spanY) latestResize(item.id, tc * SUB, tr * SUB)
+                    },
+                ) { change, drag ->
+                    change.consume()
+                    total += drag
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(RESIZE_DOT).background(tokens.accent, CircleShape)
+                .border(1.dp, HomeShadowColor, CircleShape),
+        )
+    }
+}
+
+private val RESIZE_TOUCH = 48.dp
+private val RESIZE_DOT = 14.dp
 
 /** Labs debug aid: a hairline rectangle around each whole cell. */
 private fun DrawScope.drawCellOutlines(grid: GridSize) {
