@@ -48,6 +48,13 @@ object Contrast {
     /** Opacity floor for full-screen sheets when cross-window blur is unavailable (API 30, or blur disabled). */
     private const val NO_BLUR_SHEET_ALPHA = 0.85f
 
+    /**
+     * Sheets drawn over the home screen: the floor always applies. Window blur only softens what is behind the window
+     * (the wallpaper); the tiles and icons under the sheet are in the same window and stay sharp, so only opacity keeps
+     * the sheet's text readable (spec 2b.3).
+     */
+    fun overlaySheetAlpha(glassAlpha: Float): Float = maxOf(glassAlpha, NO_BLUR_SHEET_ALPHA)
+
     /** Sheets get a higher-opacity tint when there is no backdrop blur to separate them from the wallpaper. */
     fun sheetAlpha(glassAlpha: Float, blurAvailable: Boolean): Float =
         if (blurAvailable) glassAlpha else maxOf(glassAlpha, NO_BLUR_SHEET_ALPHA)

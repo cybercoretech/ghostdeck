@@ -194,7 +194,7 @@ class HomeViewModel(
      * main thread once the layout holding it is saved (true) or could not be (false): only then may the bind flow
      * be told `placed(id)` and a new bind start.
      */
-    fun addWidget(item: Item, spanX: Int, spanY: Int, onCommitted: (Boolean) -> Unit = {}) {
+    fun addWidget(item: Item, spanX: Int, spanY: Int, onPlaced: (page: Int) -> Unit = {}, onCommitted: (Boolean) -> Unit = {}) {
         viewModelScope.launch(io) {
             val current = config
             val ok = if (current == null || savesBlocked) false else {
@@ -208,7 +208,11 @@ class HomeViewModel(
             }
             // Decided here on io (the only thread that touches config), then handed to the main thread.
             val committed = ok && config?.activeDeck()?.layout?.findItem(item.id) != null
-            withContext(Dispatchers.Main) { onCommitted(committed) }
+            val page = if (committed) config?.activeDeck()?.layout?.pageOf(item.id) ?: -1 else -1
+            withContext(Dispatchers.Main) {
+                onCommitted(committed)
+                if (page >= 0) onPlaced(page)
+            }
         }
     }
 
@@ -221,3 +225,6 @@ class HomeViewModel(
 
 /** Every AppWidget id the config references, on every deck, stack members included. */
 private fun GhostdeckConfig.allAppWidgetIds(): Set<Int> = decks.flatMapTo(HashSet()) { it.layout.allAppWidgetIds() }
+
+/** The index of the page that holds the top-level item [id], or null. */
+private fun Layout.pageOf(id: String): Int? = pages.indexOfFirst { p -> p.placed.any { it.item.id == id } }.takeIf { it >= 0 }

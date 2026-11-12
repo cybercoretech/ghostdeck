@@ -268,6 +268,14 @@ fun HomeScreen(
             }
         }
         LaunchedEffect(pagerState) { snapshotFlow { pagerState.settledPage }.collect(onPageChanged) }
+        // The view model moved the current page (a widget was added on another page): follow it. Swipes report to the
+        // view model after they settle, so they never trigger this.
+        LaunchedEffect(state.currentPage, pageCount) {
+            val target = state.currentPage
+            if (target in 0 until pageCount && target != pagerState.settledPage) {
+                if (latestReduceMotion) pagerState.scrollToPage(target) else pagerState.animateScrollToPage(target)
+            }
+        }
         // Back closes the topmost layer: item menu, picker, folder sheet, then edit mode.
         BackHandler(enabled = menu != null || showPicker || showWidgetPicker || openFolderId != null || state.editing) {
             when {

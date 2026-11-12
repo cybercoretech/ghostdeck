@@ -114,6 +114,13 @@ class WidgetPickerSheetTest {
             .assertTextEq("Android widgets keep their own look; Ghostdeck can only frame them.")
     }
 
+    @Test fun pickerSheetIsOpaqueEnoughOverHomeContent() {
+        var alpha = 0f
+        rule.setContent { GhostdeckTheme(ThemeRepository(ctx).load("ghostdeck")) { alpha = net.cybercoretech.ghostdeck.home.rememberSheetAlpha() } }
+        rule.waitForIdle()
+        assertTrue("sheet alpha $alpha", alpha >= 0.85f)
+    }
+
     @Test fun noProvidersMeansNoLimitNote() {
         show(emptyList())
         rule.onAllNodesWithTag("widget-limit").assertCountEquals(0)

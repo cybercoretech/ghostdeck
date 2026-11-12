@@ -9,6 +9,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.DpSize
+import android.appwidget.AppWidgetManager
+import android.os.Bundle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -34,10 +38,18 @@ class AppWidgetRenderer(
             return
         }
         val context = LocalContext.current
+        // The provider is told its size when the view is created and whenever the span changes, never twice for one size.
+        val sentSize = remember(item.appWidgetId) { arrayOfNulls<DpSize>(1) }
         AndroidView(
             modifier = modifier,
             factory = { source.createView(context, item.appWidgetId) },
-            update = { it.visibility = if (ctx.pageVisible) View.VISIBLE else View.INVISIBLE },
+            update = {
+                it.visibility = if (ctx.pageVisible) View.VISIBLE else View.INVISIBLE
+                if (sentSize[0] != ctx.sizeDp) {
+                    sentSize[0] = ctx.sizeDp
+                    runCatching { it.updateAppWidgetOptions(appWidgetSizeOptions(ctx.sizeDp)) }
+                }
+            },
         )
     }
 
@@ -52,4 +64,14 @@ class AppWidgetRenderer(
             TextButton(onClick = { onRemove(itemId) }) { Text("Remove") }
         }
     }
+}
+
+/** The size options a provider reads (min = max: the cell is exactly this big), in dp. */
+internal fun appWidgetSizeOptions(size: DpSize): Bundle = Bundle().apply {
+    val w = size.width.value.toInt()
+    val h = size.height.value.toInt()
+    putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, w)
+    putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, h)
+    putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, w)
+    putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, h)
 }

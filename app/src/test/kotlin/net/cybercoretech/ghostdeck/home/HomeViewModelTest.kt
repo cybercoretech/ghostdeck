@@ -289,6 +289,17 @@ class HomeViewModelTest {
         assertEquals(cell(0, 0, 2, 1), saved().pages[0].placed.single().cell)
     }
 
+    @Test fun addWidgetReportsThePageItLandedOn() {
+        // Page 0 is full for a 5x6 grid when a 10x12 widget sits on it.
+        seed(Layout(pages = listOf(net.cybercoretech.ghostdeck.model.Page(listOf(
+            net.cybercoretech.ghostdeck.model.Placed(aw("big", 20), cell(0, 0, 5, 6)),
+        )))))
+        val vm = vm(emptyList())
+        var page = -1
+        vm.addWidget(aw("new", 21), spanX = 4, spanY = 2, onCommitted = {}, onPlaced = { page = it })
+        assertEquals(1, page)
+    }
+
     @Test fun m1ConfigWithPackMigratesToPackStyle() {
         store.save(GhostdeckConfig(
             decks = listOf(Deck("home", "Home", "home", layout = Layout())), activeDeckId = "home",

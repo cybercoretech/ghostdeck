@@ -69,14 +69,12 @@ internal fun rememberSheetAlpha(): Float {
     val tokens = LocalTokens.current
     val context = LocalContext.current
     val window = context.findWindow()
-    var blurred by remember(window) { mutableStateOf(false) }
     DisposableEffect(window) {
         if (window == null) return@DisposableEffect onDispose {}
-        blurred = applySheetBlur(window, SHEET_BLUR_PX)
+        applySheetBlur(window, SHEET_BLUR_PX)
         // Battery saver can switch cross-window blur off (and on) while the sheet is open: follow it.
         val listener = Consumer<Boolean> { enabled ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) window.setBackgroundBlurRadius(if (enabled) SHEET_BLUR_PX else 0)
-            blurred = enabled
         }
         val wm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) context.getSystemService(WindowManager::class.java) else null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) wm?.addCrossWindowBlurEnabledListener(context.mainExecutor, listener)
@@ -87,7 +85,7 @@ internal fun rememberSheetAlpha(): Float {
             }
         }
     }
-    return Contrast.sheetAlpha(tokens.glassAlpha, blurred)
+    return Contrast.overlaySheetAlpha(tokens.glassAlpha)
 }
 
 /** Full-screen scrim with a glass panel of the folder's children. Blurs the wallpaper where the system allows it. */

@@ -205,7 +205,7 @@ class MainActivity : ComponentActivity() {
             flow = container.bindFlow,
             launchBind = { widgetBindPermission.launch(it) },
             launchConfigure = { id -> container.widgetHost.host.startAppWidgetConfigureActivityForResult(this, id, 0, REQUEST_CONFIGURE_WIDGET, null) },
-            addWidget = { item, sx, sy, done -> viewModel.addWidget(item, sx, sy, done) },
+            addWidget = { item, sx, sy, done -> viewModel.addWidget(item, sx, sy, onPlaced = viewModel::goToPage, onCommitted = done) },
             onFailed = { Toast.makeText(this, it, Toast.LENGTH_SHORT).show() },
         )
     }
@@ -363,7 +363,7 @@ class MainActivity : ComponentActivity() {
                             onAddTile = { kind ->
                                 placeTile(
                                     kind, state.layout.grid, newId = { ItemIds.new() },
-                                    addWidget = { item, sx, sy, done -> viewModel.addWidget(item, sx, sy, done) },
+                                    addWidget = { item, sx, sy, done -> viewModel.addWidget(item, sx, sy, onPlaced = viewModel::goToPage, onCommitted = done) },
                                     calendarGranted = ::calendarGranted, requestCalendar = ::requestCalendar,
                                 )
                             },

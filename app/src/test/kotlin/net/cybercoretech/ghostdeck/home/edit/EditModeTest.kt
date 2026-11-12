@@ -1,6 +1,8 @@
 package net.cybercoretech.ghostdeck.home.edit
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -133,6 +135,24 @@ class EditModeTest {
         assertEquals("a picked app lands in the first free whole cell", 3, placed.size)
         assertEquals(cell(2, 0), placed.last().cell)
         rule.onAllNodesWithTag("app-picker").assertCountEquals(0)
+    }
+
+    @Test fun addingTileScrollsToItsPage() {
+        val two = layout.copy(pages = layout.pages + Page(listOf(Placed(AppItem("c", key("gamma")), cell(0, 0)))))
+        val withGamma = apps + (key("gamma") to AppEntry(key("gamma"), "Gamma", ProfileKind.PERSONAL))
+        var current by androidx.compose.runtime.mutableStateOf(0)
+        val pack = ThemeRepository(ctx).load("ghostdeck")
+        rule.setContent {
+            HomeScreen(
+                state = HomeUiState(two, withGamma, emptySet(), currentPage = current),
+                pack = pack, launcher = launcher, icons = FakeIcons(), homePresses = emptyFlow(),
+                onPageChanged = {}, onSwipeUp = {}, onSwipeDown = {}, widgets = widgetRegistry,
+            )
+        }
+        rule.onAllNodesWithTag("item-c").assertCountEquals(0)
+        current = 1 // what the view model reports after a widget landed on page 2
+        rule.waitForIdle()
+        rule.onNodeWithTag("item-c").assertIsDisplayed()
     }
 
     @Test fun addWidgetsOpensTheUnifiedPicker() {
