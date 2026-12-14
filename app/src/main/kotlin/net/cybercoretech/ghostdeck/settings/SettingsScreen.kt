@@ -53,7 +53,6 @@ import net.cybercoretech.ghostdeck.model.BadgeStyle
 import net.cybercoretech.ghostdeck.model.GridSize
 import net.cybercoretech.ghostdeck.model.Layout
 import net.cybercoretech.ghostdeck.model.Prefs
-import net.cybercoretech.ghostdeck.model.isOn
 import net.cybercoretech.ghostdeck.theme.ThemePack
 import net.cybercoretech.ghostdeck.ui.components.GhostButton
 import net.cybercoretech.ghostdeck.ui.theme.GhostdeckFonts
@@ -180,13 +179,17 @@ private fun MainPage(
     }
 
     SectionTitle("Notifications")
-    ToggleRow(
-        "Notification dots",
-        "Needs notification access so Ghostdeck can see which apps have notifications. It only counts them; nothing leaves the device.",
-        prefs.badgeStyle.isOn, "setting-badges",
-    ) { on ->
-        onPrefs { it.copy(badgeStyle = if (on) BadgeStyle.DOT else BadgeStyle.OFF) }
-        if (on && !notificationAccessGranted) onOpenNotificationAccess()
+    Muted("Badges need notification access so Ghostdeck can see which apps have notifications. It only counts them; nothing leaves the device.")
+    ChoiceRow("Off", "setting-badges-off", selected = prefs.badgeStyle == BadgeStyle.OFF) {
+        onPrefs { it.copy(badgeStyle = BadgeStyle.OFF) }
+    }
+    ChoiceRow("Dot", "setting-badges-dot", selected = prefs.badgeStyle == BadgeStyle.DOT) {
+        onPrefs { it.copy(badgeStyle = BadgeStyle.DOT) }
+        if (!notificationAccessGranted) onOpenNotificationAccess()
+    }
+    ChoiceRow("Numbers", "setting-badges-numeric", selected = prefs.badgeStyle == BadgeStyle.NUMERIC) {
+        onPrefs { it.copy(badgeStyle = BadgeStyle.NUMERIC) }
+        if (!notificationAccessGranted) onOpenNotificationAccess()
     }
 
     SectionTitle("Hidden apps")

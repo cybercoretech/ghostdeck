@@ -122,23 +122,34 @@ class SettingsScreenTest {
         assertTrue(dockRequests.all { it in 0..6 })
     }
 
-    @Test fun badgesToggleOpensListenerSettingsWhenNotGranted() {
-        access = false
+    @Test fun badgeStyleChoiceWritesThePref() {
         show()
-        click("setting-badges")
-        assertEquals(1, accessOpened)
-        assertEquals(BadgeStyle.DOT, prefs.badgeStyle)
-        click("setting-badges") // turning off never needs the system screen
-        assertEquals(1, accessOpened)
-        assertEquals(BadgeStyle.OFF, prefs.badgeStyle)
+        click("setting-badges-numeric")
+        assertEquals(BadgeStyle.NUMERIC, prefs.badgeStyle)
+        rule.onNodeWithTag("setting-badges-numeric").assertIsSelected()
+        rule.onNodeWithTag("setting-badges-dot").assertIsNotSelected()
     }
 
-    @Test fun badgesToggleStaysInAppWhenAccessAlreadyGranted() {
+    @Test fun badgeStyleChoiceOpensListenerSettingsWhenNotGranted() {
+        access = false
+        show()
+        click("setting-badges-dot")
+        assertEquals(1, accessOpened)
+        assertEquals(BadgeStyle.DOT, prefs.badgeStyle)
+        click("setting-badges-off") // turning off never needs the system screen
+        assertEquals(1, accessOpened)
+        assertEquals(BadgeStyle.OFF, prefs.badgeStyle)
+        click("setting-badges-numeric")
+        assertEquals(2, accessOpened)
+        assertEquals(BadgeStyle.NUMERIC, prefs.badgeStyle)
+    }
+
+    @Test fun badgeStyleChoiceStaysInAppWhenAccessAlreadyGranted() {
         access = true
         show()
-        click("setting-badges")
+        click("setting-badges-numeric")
         assertEquals(0, accessOpened)
-        assertEquals(BadgeStyle.DOT, prefs.badgeStyle)
+        assertEquals(BadgeStyle.NUMERIC, prefs.badgeStyle)
     }
 
     @Test fun iconStyleRadioWritesPref() {
