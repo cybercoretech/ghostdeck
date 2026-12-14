@@ -33,5 +33,11 @@ class ContrastTest {
         assertEquals(0.9f, Contrast.sheetAlpha(0.9f, blurAvailable = false), 0f)
     }
 
+    @Test fun overlaySheetAlphaHasFloorEvenWithBlur() {
+        // Blur only softens what is behind the window; home tiles under a sheet stay sharp, so the floor always applies.
+        assertEquals(0.85f, Contrast.overlaySheetAlpha(0.6f), 0f)
+        assertEquals(0.9f, Contrast.overlaySheetAlpha(0.9f), 0f)
+    }
+
     @Test fun sheetAlphaUnchangedWithBlur() = assertEquals(0.64f, Contrast.sheetAlpha(0.64f, blurAvailable = true), 0f)
 }

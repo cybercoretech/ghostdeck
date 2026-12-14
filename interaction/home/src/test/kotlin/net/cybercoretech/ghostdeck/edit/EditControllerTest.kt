@@ -10,7 +10,10 @@ import net.cybercoretech.ghostdeck.model.LayoutError
 import net.cybercoretech.ghostdeck.model.Page
 import net.cybercoretech.ghostdeck.model.Placed
 import net.cybercoretech.ghostdeck.model.ShortcutItem
+import net.cybercoretech.ghostdeck.model.StackItem
 import net.cybercoretech.ghostdeck.model.Target
+import net.cybercoretech.ghostdeck.model.TileItem
+import net.cybercoretech.ghostdeck.model.TileKind
 import net.cybercoretech.ghostdeck.model.cell
 import net.cybercoretech.ghostdeck.model.findItem
 import net.cybercoretech.ghostdeck.model.removeApp
@@ -251,5 +254,56 @@ class EditControllerTest {
         c.startDrag(DragSource.Existing("a"))
         c.hover(DropZone.OnTarget(Target.Grid(0, cell(1, 0))))
         assertEquals(base, c.pendingTransform()(base))
+    }
+
+    private val widgets = Layout(
+        pages = listOf(Page(listOf(
+            Placed(TileItem("t1", TileKind.CLOCK), cell(0, 0, 2, 2)),
+            Placed(TileItem("t2", TileKind.BATTERY), cell(2, 0, 2, 2)),
+            Placed(app("a"), cell(0, 3)),
+        ))),
+    )
+
+    @Test fun widgetMoveKeepsItsSpan() {
+        val c = EditController(widgets)
+        c.startDrag(DragSource.Existing("t1"))
+        // The grid zone carries a 1x1 cell; the widget keeps its own 2x2.
+        assertTrue(c.hover(DropZone.OnTarget(Target.Grid(0, cell(1, 4)))))
+        val out = c.layoutAfter(c.drop())
+        assertEquals(cell(1, 4, 2, 2), out.pages[0].placed.single { it.item.id == "t1" }.cell)
+    }
+
+    @Test fun widgetOntoWidgetCreatesStack() {
+        val c = EditController(widgets)
+        c.startDrag(DragSource.Existing("t2"))
+        assertTrue(c.hover(DropZone.OnItem("t1")))
+        val out = c.layoutAfter(c.drop())
+        val stack = out.pages[0].placed.single { it.item is StackItem }.item as StackItem
+        assertEquals(listOf("t1", "t2"), stack.members.map { it.id })
+    }
+
+    @Test fun appOntoWidgetIsRefused() {
+        val c = EditController(widgets)
+        c.startDrag(DragSource.Existing("a"))
+        assertFalse(c.hover(DropZone.OnItem("t1")))
+    }
+
+    @Test fun wideWidgetGrabbedAtCentreClampsIntoGrid() {
+        val wide = Layout(pages = listOf(Page(listOf(Placed(TileItem("w", TileKind.SYSTEM), cell(0, 0, 4, 2))))))
+        val c = EditController(wide)
+        // Grabbed at its centre: 4 sub-units right of its left edge, 2 below its top.
+        c.startDrag(DragSource.Existing("w"), grab = 4 to 2)
+        // Finger at sub-unit 9 of a 10-wide grid: the widget would start at 5 and overflow, so it clamps to 2.
+        assertTrue(c.hover(DropZone.OnTarget(Target.Grid(0, Cell(9, 6)))))
+        assertEquals(cell(1, 2, 4, 2), c.layoutAfter(c.drop()).pages[0].placed.single().cell)
+        assertEquals(cell(1, 2, 4, 2), EditController(wide).also { it.startDrag(DragSource.Existing("w"), grab = 4 to 2) }.dropCell(Cell(9, 6)))
+    }
+
+    @Test fun grabOffsetIsSubtractedForWidgets() {
+        val c = EditController(widgets)
+        c.startDrag(DragSource.Existing("t1"), grab = 2 to 2)
+        // The finger is where it grabbed: the widget stays put.
+        assertTrue(c.hover(DropZone.OnTarget(Target.Grid(0, Cell(2, 2)))))
+        assertEquals(cell(0, 0, 2, 2), c.layoutAfter(c.drop()).pages[0].placed.single { it.item.id == "t1" }.cell)
     }
 }

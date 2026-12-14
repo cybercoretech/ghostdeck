@@ -37,7 +37,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.cybercoretech.ghostdeck.catalog.AppEntry
 import net.cybercoretech.ghostdeck.home.rememberSheetAlpha
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import net.cybercoretech.ghostdeck.model.AppItem
+import net.cybercoretech.ghostdeck.model.AppWidgetItem
+import net.cybercoretech.ghostdeck.model.StackItem
+import net.cybercoretech.ghostdeck.model.TileItem
+import net.cybercoretech.ghostdeck.model.WidgetVisibility
 import net.cybercoretech.ghostdeck.model.FolderItem
 import net.cybercoretech.ghostdeck.model.Item
 import net.cybercoretech.ghostdeck.model.ItemAction
@@ -75,6 +84,12 @@ fun ItemMenu(
     onHide: () -> Unit,
     onSwipeAction: (ItemAction?) -> Unit,
     onDismiss: () -> Unit,
+    /** Widgets: always drawn, or Void (only while relevant, spec 2b.1). */
+    onVisibility: (WidgetVisibility) -> Unit = {},
+    /** Stacks: takes the shown member out onto the grid. */
+    onUnstack: () -> Unit = {},
+    /** Folders: asks for a new name. */
+    onRename: () -> Unit = {},
 ) {
     val tokens = LocalTokens.current
     val alpha = rememberSheetAlpha()
@@ -107,6 +122,17 @@ fun ItemMenu(
                     if (item is AppItem) MenuRow("App info", "menu-app-info", onAppInfo)
                     if (item is AppItem || item is ShortcutItem) MenuRow("Swipe-up action…", "menu-swipe", { picking = true })
                     if (item is AppItem) MenuRow("Hide", "menu-hide", onHide)
+                    val visibility = when (item) {
+                        is TileItem -> item.visibility
+                        is AppWidgetItem -> item.visibility
+                        else -> null
+                    }
+                    if (visibility != null) {
+                        ChoiceRow("Always visible", "menu-always", visibility == WidgetVisibility.ALWAYS) { onVisibility(WidgetVisibility.ALWAYS) }
+                        ChoiceRow("Only when relevant (Void)", "menu-void", visibility == WidgetVisibility.VOID) { onVisibility(WidgetVisibility.VOID) }
+                    }
+                    if (item is StackItem) MenuRow("Take this widget out", "menu-unstack", onUnstack)
+                    if (item is FolderItem) MenuRow("Rename", "menu-rename", onRename)
                     MenuRow("Remove", "menu-remove", onRemove, danger = true)
                 }
             }
@@ -127,6 +153,24 @@ private fun MenuRow(label: String, tag: String, onClick: () -> Unit, danger: Boo
         Modifier.fillMaxWidth().heightIn(min = MIN_TOUCH).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
         color = if (danger) tokens.error else tokens.text, fontFamily = GhostdeckFonts.ui, fontSize = 15.sp,
     )
+}
+
+/** A radio-style row: the selected one is marked and announced as selected. */
+@Composable
+private fun ChoiceRow(label: String, tag: String, selected: Boolean, onClick: () -> Unit) {
+    val tokens = LocalTokens.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = MIN_TOUCH)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(10.dp).clip(CircleShape)
+                .background(if (selected) tokens.accent else tokens.muted.copy(alpha = 0.35f)),
+        )
+        Text(label, Modifier.padding(start = 12.dp), color = tokens.text, fontFamily = GhostdeckFonts.ui, fontSize = 15.sp)
+    }
 }
 
 @Composable

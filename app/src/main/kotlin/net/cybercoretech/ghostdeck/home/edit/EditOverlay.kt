@@ -44,6 +44,10 @@ import net.cybercoretech.ghostdeck.edit.DragSource
 import net.cybercoretech.ghostdeck.edit.DropOutcome
 import net.cybercoretech.ghostdeck.edit.DropZone
 import net.cybercoretech.ghostdeck.edit.EditController
+import net.cybercoretech.ghostdeck.edit.gridSpanOf
+import net.cybercoretech.ghostdeck.model.SUB
+import kotlin.math.floor
+import net.cybercoretech.ghostdeck.model.isWidget
 import net.cybercoretech.ghostdeck.home.ItemTile
 import net.cybercoretech.ghostdeck.home.TileEnv
 import net.cybercoretech.ghostdeck.model.AppItem
@@ -87,7 +91,7 @@ class EditSession(layout: Layout, private val canUninstall: (AppKey) -> Boolean)
     fun sync(layout: Layout) { if (!isDragging) controller.resetTo(layout) }
 
     fun start(source: DragSource, item: Item, at: Offset) {
-        controller.startDrag(source)
+        controller.startDrag(source, grabOf(item, at))
         dragItem = item
         pointer = at
         zone = DropZone.None
@@ -113,10 +117,25 @@ class EditSession(layout: Layout, private val canUninstall: (AppKey) -> Boolean)
         return Commit(outcome, transform)
     }
 
-    /** Where a drop at raw half-cell [cell] lands: the controller's own snapping, so the ghost never disagrees with the drop. */
-    fun snapped(cell: Cell): Cell {
-        val (x, y) = controller.snap(cell.x, cell.y)
-        return cell.copy(x = x, y = y)
+    /**
+     * Where a drop at raw half-cell [cell] lands: the controller's own snapping, so the ghost never disagrees with
+     * the drop. A dragged widget keeps its own span, as the controller does.
+     */
+    fun snapped(cell: Cell): Cell = controller.dropCell(cell)
+
+    /** Where [at] is inside a widget being picked up, in whole sub-units from its top-left; (0, 0) for icons. */
+    private fun grabOf(item: Item, at: Offset): Pair<Int, Int> {
+        if (!item.isWidget) return 0 to 0
+        val rect = geometry.items[item.id]?.rect ?: return 0 to 0
+        val gridRect = geometry.grids.values.firstOrNull() ?: return 0 to 0
+        val span = controller.layout.gridSpanOf(item.id) ?: return 0 to 0
+        val grid = controller.layout.grid
+        val subW = gridRect.width / (grid.cols * SUB)
+        val subH = gridRect.height / (grid.rows * SUB)
+        if (subW <= 0f || subH <= 0f) return 0 to 0
+        val gx = floor((at.x - rect.left) / subW).toInt().coerceIn(0, span.first - 1)
+        val gy = floor((at.y - rect.top) / subH).toInt().coerceIn(0, span.second - 1)
+        return gx to gy
     }
 
     fun cancel() {
@@ -132,7 +151,7 @@ class EditSession(layout: Layout, private val canUninstall: (AppKey) -> Boolean)
     }
 }
 
-/** Top bar of edit mode: the Remove and Uninstall drop targets, "+ Apps" and "Done". */
+/** Top bar of edit mode: the Remove and Uninstall drop targets, "+ Widgets", "+ Apps", the page controls and "Done". */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditBar(
@@ -141,6 +160,9 @@ fun EditBar(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     onSettings: () -> Unit = {},
+    onAddWidgets: () -> Unit = {},
+    onAddPage: () -> Unit = {},
+    onRemovePage: (() -> Unit)? = null,
 ) {
     val tokens = LocalTokens.current
     val geometry = session.geometry
@@ -162,7 +184,10 @@ fun EditBar(
         }
         FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
             BarText("Settings", "edit-settings", tokens.muted, onSettings)
+            BarText("+ Widgets", "edit-add-widgets", tokens.accent, onAddWidgets)
             BarText("+ Apps", "edit-add-apps", tokens.accent, onAddApps)
+            BarText("Add page", "edit-add-page", tokens.accent, onAddPage)
+            if (onRemovePage != null) BarText("Remove page", "edit-remove-page", tokens.muted, onRemovePage)
             BarText("Done", "edit-done", tokens.text, onDone)
         }
     }

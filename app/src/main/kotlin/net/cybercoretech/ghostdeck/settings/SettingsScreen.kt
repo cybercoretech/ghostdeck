@@ -49,6 +49,7 @@ import net.cybercoretech.ghostdeck.R
 import net.cybercoretech.ghostdeck.catalog.AppEntry
 import net.cybercoretech.ghostdeck.icons.IconPack
 import net.cybercoretech.ghostdeck.model.AppKey
+import net.cybercoretech.ghostdeck.model.BadgeStyle
 import net.cybercoretech.ghostdeck.model.GridSize
 import net.cybercoretech.ghostdeck.model.Layout
 import net.cybercoretech.ghostdeck.model.Prefs
@@ -89,6 +90,7 @@ fun SettingsScreen(
     onDockSlots: ((Int) -> Int) -> Unit,
     onUnhide: (AppKey) -> Unit,
     onOpenNotificationAccess: () -> Unit,
+    onWallpaper: () -> Unit,
     onLabsUnlocked: () -> Unit,
     onExportDiagnostics: () -> Unit,
     onClose: () -> Unit,
@@ -123,6 +125,7 @@ fun SettingsScreen(
                     else -> MainPage(
                         themes, iconPacks, prefs, layout, apps, notificationAccessGranted,
                         onPrefs, onGrid, onDockSlots, onUnhide, onOpenNotificationAccess,
+                        onWallpaper = onWallpaper,
                         onAbout = { page = PAGE_ABOUT }, onLabs = { page = PAGE_LABS },
                     )
                 }
@@ -145,11 +148,15 @@ private fun MainPage(
     onDockSlots: ((Int) -> Int) -> Unit,
     onUnhide: (AppKey) -> Unit,
     onOpenNotificationAccess: () -> Unit,
+    onWallpaper: () -> Unit,
     onAbout: () -> Unit,
     onLabs: () -> Unit,
 ) {
     SectionTitle("Theme")
     themes.forEach { p -> ThemeOption(p, selected = p.id == prefs.themePack) { onPrefs { it.copy(themePack = p.id) } } }
+
+    SectionTitle("Appearance")
+    NavRow("Wallpaper", "setting-wallpaper", onWallpaper)
 
     SectionTitle("Home")
     ToggleRow("Fine positioning", "Place icons on half-cell steps. Long-press still snaps to whole cells when off.", prefs.fineGrid, "setting-fine-grid") {
@@ -162,20 +169,33 @@ private fun MainPage(
     StepperRow("Grid rows", layout.grid.rows, ROWS, "grid-rows") { d -> onGrid { it.copy(rows = (it.rows + d).coerceIn(ROWS)) } }
     StepperRow("Dock slots", layout.dock.items.size, DOCK, "dock-slots") { d -> onDockSlots { (it + d).coerceIn(DOCK) } }
 
+    ToggleRow("Left panel", "Swipe right on the first page for a panel of glanceable tiles.", prefs.leftPanel, "setting-left-panel") {
+        onPrefs { p -> p.copy(leftPanel = it) }
+    }
+
     SectionTitle("Icons")
-    ChoiceRow("System default", "iconpack-system", selected = prefs.iconPack == null) { onPrefs { it.copy(iconPack = null) } }
-    iconPacks.forEach { ip ->
-        ChoiceRow(ip.label, "iconpack-${ip.packageName}", selected = prefs.iconPack == ip.packageName) { onPrefs { it.copy(iconPack = ip.packageName) } }
+    ChoiceRow("System", "iconstyle-system", selected = prefs.iconStyle == "system") { onPrefs { it.copy(iconStyle = "system", iconPack = null) } }
+    ChoiceRow("Icon pack", "iconstyle-pack", selected = prefs.iconStyle == "pack") { onPrefs { it.copy(iconStyle = "pack") } }
+    ChoiceRow("Spectral", "iconstyle-spectral", selected = prefs.iconStyle == "spectral") { onPrefs { it.copy(iconStyle = "spectral") } }
+    if (prefs.iconStyle == "pack") {
+        if (iconPacks.isEmpty()) Muted("No icon packs are installed. Apps a pack doesn't cover get Spectral icons.")
+        iconPacks.forEach { ip ->
+            ChoiceRow(ip.label, "iconpack-${ip.packageName}", selected = prefs.iconPack == ip.packageName) { onPrefs { it.copy(iconPack = ip.packageName) } }
+        }
     }
 
     SectionTitle("Notifications")
-    ToggleRow(
-        "Notification dots",
-        "Needs notification access so Ghostdeck can see which apps have notifications. It only counts them; nothing leaves the device.",
-        prefs.badges, "setting-badges",
-    ) { on ->
-        onPrefs { it.copy(badges = on) }
-        if (on && !notificationAccessGranted) onOpenNotificationAccess()
+    Muted("Badges need notification access so Ghostdeck can see which apps have notifications. It only counts them; nothing leaves the device.")
+    ChoiceRow("Off", "setting-badges-off", selected = prefs.badgeStyle == BadgeStyle.OFF) {
+        onPrefs { it.copy(badgeStyle = BadgeStyle.OFF) }
+    }
+    ChoiceRow("Dot", "setting-badges-dot", selected = prefs.badgeStyle == BadgeStyle.DOT) {
+        onPrefs { it.copy(badgeStyle = BadgeStyle.DOT) }
+        if (!notificationAccessGranted) onOpenNotificationAccess()
+    }
+    ChoiceRow("Numbers", "setting-badges-numeric", selected = prefs.badgeStyle == BadgeStyle.NUMERIC) {
+        onPrefs { it.copy(badgeStyle = BadgeStyle.NUMERIC) }
+        if (!notificationAccessGranted) onOpenNotificationAccess()
     }
 
     SectionTitle("Hidden apps")

@@ -2,11 +2,30 @@
 
 **A privacy-first Android launcher that rearranges itself for where you are, works as a power tool, and never phones home.**
 
-> 🚧 **Status: M1 (home core) working.** Ghostdeck runs as a real home screen: paged grid with half-cell placement, dock, folders, edit mode, theme packs, onboarding, settings and opt-in badges, all run on an emulator. Icon packs and Private Space (and Work profile apps): implemented, unverified on a physical device. Decks, search, widgets and the Command Bar come in later milestones, and there's no release APK yet.
+> 🚧 **Status: M2 (widgets) working, plus folders, pages, badges and wallpaper.** On `feat/folders-pages-badges-wallpaper` (based on the unmerged `feat/m2-widgets`): M1's home core plus universal widgets - Ghostdeck tiles (Clock, Next alarm, Battery, Quick note, Next event, System) and Android AppWidgets in one grid, manual stacks you cycle with a swipe, Void surfacing with reasons, the Haunt animation, the left panel (off by default), Spectral Glass icons and tiles, and one widget picker with search. This branch adds folder rename and moving apps out of a folder, explicit add and remove page, notification badge styles (Off, Dot, Numbers with "99+" counts), and a wallpaper chooser that opens the system file picker so it can reach any folder. 337 unit tests pass, and the widget smoke test runs on a real device. Decks, search and the Command Bar come in later milestones, and there's no release APK yet.
+
+What this branch adds:
+
+- **Folders** - rename one from its long-press menu, and move an app out of it from the folder sheet ("Move to home").
+- **Pages** - add a page from the edit bar, and remove the current page when it is empty.
+- **Badges** - an Off / Dot / Numbers choice in Settings. Numbers shows the count (capped at "99+"), and a folder sums its children.
+- **Wallpaper** - Settings > Wallpaper opens the system file picker (any folder), previews the image, and sets the home screen, lock screen or both. The chooser is unit-tested; on the test tablet the system picker could not return a file, so the picker-to-preview flow is not device-verified.
 
 | Home | Edit mode |
 |---|---|
 | <img src="docs/screenshots/home.png" width="240" alt="Ghostdeck home screen with a few apps and the dock"> | <img src="docs/screenshots/edit-mode.png" width="240" alt="Ghostdeck edit mode with the edit bar"> |
+
+| Widgets | Left panel | Spectral icons |
+|---|---|---|
+| <img src="docs/screenshots/home-with-widgets.png" width="240" alt="Ghostdeck home with a widget stack, a System tile and a quick note"> | <img src="docs/screenshots/left-panel.png" width="240" alt="Ghostdeck left panel open over home"> | <img src="docs/screenshots/spectral-icons.png" width="240" alt="Ghostdeck home with the Spectral Glass icon style"> |
+
+| Folder rename | Add page | Numeric badges |
+|---|---|---|
+| <img src="docs/screenshots/folder-rename.png" width="240" alt="The rename folder dialog with a new name typed"> | <img src="docs/screenshots/add-page.png" width="240" alt="A new empty page with the edit bar showing Add page and Remove page"> | <img src="docs/screenshots/numeric-badges.png" width="240" alt="A home icon showing a numeric notification badge"> |
+
+| Folder child menu |
+|---|
+| <img src="docs/screenshots/folder-move-out.png" width="240" alt="The folder child menu with Move to home, App info and Cancel"> |
 
 ## 🔧 Build and install
 
@@ -19,7 +38,7 @@ export ANDROID_HOME=~/android        # your SDK path
 
 Then press Home and choose **Ghostdeck**, or accept "Set as home" in the first-run screen. The first run shows the Privacy Charter and asks for no permissions.
 
-Checks: `./gradlew testDebugUnitTest lint assembleRelease`, then `tools/privacy-gate.sh` (see [PRIVACY.md](PRIVACY.md)). The emulator smoke test is `./gradlew connectedDebugAndroidTest` on a device with animations off (`adb shell settings put global animator_duration_scale 0`).
+Checks: `./gradlew testDebugUnitTest lint assembleRelease`, then `tools/privacy-gate.sh` (see [PRIVACY.md](PRIVACY.md)). The instrumented smoke tests are `./gradlew connectedDebugAndroidTest` on a device with animations off (`adb shell settings put global animator_duration_scale 0`); `WidgetSmokeTest` adds a Clock tile, stacks a Battery tile onto it and swipes the stack.
 
 ---
 
@@ -66,6 +85,9 @@ L1 draws, L2 decides (and records why), L3 turns input into one shared set of ac
 
 - 📄 [MVP design spec](docs/superpowers/specs/2026-11-07-ghostdeck-mvp-design.md)
 - 🗺️ [M0 + M1 build plan](docs/superpowers/plans/2026-11-07-ghostdeck-m0-m1-foundation.md)
+- 🧩 [M2 widgets build plan](docs/superpowers/plans/2026-11-08-ghostdeck-m2-widgets.md)
+- 📄 [Folders, pages, badges and wallpaper design](docs/superpowers/specs/2026-12-13-folders-pages-badges-wallpaper-design.md)
+- 🗂️ [Folders, pages, badges and wallpaper build plan](docs/superpowers/plans/2026-12-13-folders-pages-badges-wallpaper.md)
 - 🛡️ [Privacy](PRIVACY.md)
 
 ## 🛠️ Stack

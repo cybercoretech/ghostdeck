@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -47,6 +48,42 @@ class ConfigSerializationTest {
         assertEquals(sample(), GhostdeckJson.decodeFromString<GhostdeckConfig>(text))
     }
 
+    @Test fun roundTripsWidgetItems() {
+        val t = TileItem("t", TileKind.NEXT_ALARM, "mono", "n", WidgetFrame(false, 0.5f, 8), WidgetVisibility.VOID)
+        val w = AppWidgetItem("w", 42, "p.x/.W", 0, WidgetFrame(), WidgetVisibility.VOID)
+        val s = StackItem("s", listOf(t, w), 1, true)
+        val a = AppItem("a", k, purposeOverride = Purpose.GO)
+        val layout = Layout(pages = listOf(Page(listOf(Placed(t, cell(0, 0, 2, 1)), Placed(s, cell(0, 2, 4, 2)), Placed(a, cell(4, 0))))))
+        val cfg = GhostdeckConfig(decks = listOf(Deck("d1", "Home", "h", null, layout)), activeDeckId = "d1")
+        val text = GhostdeckJson.encodeToString(cfg)
+        assertEquals(cfg, GhostdeckJson.decodeFromString<GhostdeckConfig>(text))
+        assertTrue(types(text).containsAll(setOf("appWidget", "tile", "stack")))
+    }
+
+    @Test fun m1ConfigDecodesUnchanged() {
+        val m1 = """
+        {"schema":1,"activeDeckId":"d1","decks":[{"id":"d1","name":"Home","icon":"h","layout":{
+          "grid":{"cols":5,"rows":6},
+          "pages":[{"placed":[
+            {"item":{"type":"app","id":"a","app":{"packageName":"p.a","className":"C","userSerial":0},"customLabel":"Alpha"},"cell":{"x":0,"y":0,"spanX":2,"spanY":2}},
+            {"item":{"type":"shortcut","id":"s","packageName":"p.c","shortcutId":"sc1","userSerial":0,"label":"Short"},"cell":{"x":3,"y":1,"spanX":2,"spanY":2}},
+            {"item":{"type":"folder","id":"f","name":"Fold","children":[
+              {"type":"app","id":"c1","app":{"packageName":"p.a","className":"C","userSerial":0}},
+              {"type":"app","id":"c2","app":{"packageName":"p.e","className":"C","userSerial":0}}]},"cell":{"x":4,"y":4,"spanX":2,"spanY":2}}
+          ]}],
+          "dock":{"items":[{"type":"app","id":"d","app":{"packageName":"p.a","className":"C","userSerial":0}},null,null,null,null]},
+          "hidden":[]}}],
+         "prefs":{"iconPack":null,"badges":false,"onboardingDone":true,"themePack":"ghostdeck","fineGrid":false,"swipeMarks":true,"labsUnlocked":false,"debugGridBounds":false}}
+        """.trimIndent()
+        val cfg = GhostdeckJson.decodeFromString<GhostdeckConfig>(m1)
+        val items = cfg.decks[0].layout.pages[0].placed.map { it.item }
+        assertEquals(listOf("a", "s", "f"), items.map { it.id })
+        assertEquals(null, (items[0] as AppItem).purposeOverride)
+        val again = GhostdeckJson.decodeFromString<GhostdeckConfig>(GhostdeckJson.encodeToString(cfg))
+        assertEquals(items, again.decks[0].layout.pages[0].placed.map { it.item })
+        assertEquals(cfg, again)
+    }
+
     private fun types(text: String): Set<String> {
         val out = mutableSetOf<String>()
         fun walk(e: kotlinx.serialization.json.JsonElement) {
@@ -61,5 +98,67 @@ class ConfigSerializationTest {
         }
         walk(Json.parseToJsonElement(text))
         return out
+    }
+
+    @Test fun oldConfigPagesDecodeAsNotExplicit() {
+        val old = """
+        {"schema":1,"activeDeckId":"d1","decks":[{"id":"d1","name":"Home","icon":"h","layout":{
+          "grid":{"cols":5,"rows":6},
+          "pages":[{"placed":[]}],
+          "dock":{"items":[null,null,null,null,null]},
+          "hidden":[]}}]}
+        """.trimIndent()
+        val cfg = GhostdeckJson.decodeFromString<GhostdeckConfig>(old)
+        assertEquals(false, cfg.decks[0].layout.pages[0].addedByUser)
+    }
+
+    @Test fun m1ConfigWithBadgesTrueMigratesToDot() {
+        val m1 = GhostdeckJson.decodeFromString<Prefs>("""{"badges":true}""")
+        val migrated = m1.migrateBadgeStyle()
+        assertEquals(BadgeStyle.DOT, migrated.badgeStyle)
+        assertEquals(null, migrated.badges)
+    }
+
+    @Test fun m1ConfigWithBadgesFalseMigratesToOff() {
+        val m1 = GhostdeckJson.decodeFromString<Prefs>("""{"badges":false}""")
+        val migrated = m1.migrateBadgeStyle()
+        assertEquals(BadgeStyle.OFF, migrated.badgeStyle)
+        assertEquals(null, migrated.badges)
+    }
+
+    @Test fun aChosenBadgeStyleIsNotOverwrittenByTheLegacyFlag() {
+        val chosen = Prefs(badges = true, badgeStyle = BadgeStyle.NUMERIC)
+        val migrated = chosen.migrateBadgeStyle()
+        assertEquals(BadgeStyle.NUMERIC, migrated.badgeStyle)
+        assertEquals(null, migrated.badges)
+    }
+
+    @Test fun aChosenBadgeStyleSurvivesLegacyBadgesFalse() {
+        listOf(BadgeStyle.DOT, BadgeStyle.NUMERIC).forEach { style ->
+            val migrated = Prefs(badges = false, badgeStyle = style).migrateBadgeStyle()
+            assertEquals(style, migrated.badgeStyle)
+            assertEquals(null, migrated.badges)
+        }
+    }
+
+    @Test fun anAlreadyMigratedConfigIsANoOp() {
+        val prefs = Prefs(badges = null, badgeStyle = BadgeStyle.NUMERIC)
+        assertSame(prefs, prefs.migrateBadgeStyle())
+    }
+
+    @Test fun badgeStyleRoundTrips() {
+        BadgeStyle.entries.forEach { style ->
+            val prefs = Prefs(badgeStyle = style)
+            assertEquals(prefs, GhostdeckJson.decodeFromString<Prefs>(GhostdeckJson.encodeToString(prefs)))
+        }
+    }
+
+    @Test fun m2PrefsDefaultOffAndRoundTrip() {
+        val m1Prefs = """{"iconPack":null,"badges":false,"onboardingDone":true}"""
+        val p = GhostdeckJson.decodeFromString<Prefs>(m1Prefs)
+        assertEquals("system", p.iconStyle)
+        assertEquals(false, p.leftPanel)
+        val on = p.copy(iconStyle = "spectral", leftPanel = true)
+        assertEquals(on, GhostdeckJson.decodeFromString<Prefs>(GhostdeckJson.encodeToString(on)))
     }
 }

@@ -12,6 +12,13 @@
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
+    <!-- System tile: Wi-Fi / cellular / none only, never addresses. A normal permission (no prompt). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Next event tile: requested at runtime only when the user adds that tile, never up front. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Settings > Wallpaper: normal permission (no prompt), used only when the owner picks an image. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+
     <!-- Package visibility for resolving the default dialer, SMS, browser and camera apps. -->
     <queries>
         <intent><action android:name="android.intent.action.DIAL" /></intent>
@@ -26,6 +33,13 @@
         <intent>
             <action android:name="android.intent.action.SENDTO" />
             <data android:scheme="smsto" />
+        </intent>
+        <!-- AppWidget providers, so the picker can list them and hosted views can load their resources. -->
+        <intent><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent>
+        <!-- Map apps, for the "go" purpose of Spectral tiles. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
         </intent>
     </queries>
 

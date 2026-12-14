@@ -1,6 +1,8 @@
 package net.cybercoretech.ghostdeck.home.edit
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -14,7 +16,10 @@ import androidx.compose.ui.test.onNodeWithText
 import net.cybercoretech.ghostdeck.model.FolderItem
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
@@ -37,6 +42,17 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.unit.dp
 import net.cybercoretech.ghostdeck.testutil.RobolectricMotion
 import net.cybercoretech.ghostdeck.ui.theme.ThemeRepository
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.Text
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.unit.width
+import net.cybercoretech.ghostdeck.model.StackItem
+import net.cybercoretech.ghostdeck.model.TileItem
+import net.cybercoretech.ghostdeck.model.TileKind
+import net.cybercoretech.ghostdeck.model.WidgetVisibility
+import net.cybercoretech.ghostdeck.widgets.WidgetRegistry
+import net.cybercoretech.ghostdeck.widgets.WidgetRenderer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -64,6 +80,30 @@ class EditModeTest {
     private val layout = Layout(pages = listOf(Page(listOf(Placed(AppItem("a", key("alpha")), cell(0, 0)), Placed(AppItem("b", key("beta")), cell(1, 0))))))
     private val apps = listOf("alpha", "beta").associate { key(it) to AppEntry(key(it), it.replaceFirstChar(Char::uppercase), ProfileKind.PERSONAL) }
 
+    private val widgetRegistry = WidgetRegistry().also { r ->
+        val renderer = WidgetRenderer { item, _, modifier -> Box(modifier) { Text("tile ${item.id}") } }
+        r.register(TileItem::class, renderer)
+        r.register(StackItem::class, renderer)
+    }
+
+    private val pageChanges = mutableListOf<Int>()
+    private var hosted by androidx.compose.runtime.mutableStateOf(HomeUiState(Layout(), emptyMap(), emptySet()))
+
+    /** Like [show], but layout edits are applied back into the state and page changes are recorded. */
+    private fun showEditable(layout: Layout, currentPage: Int = 0) {
+        hosted = HomeUiState(layout, apps, emptySet(), currentPage = currentPage, editing = true)
+        val pack = ThemeRepository(ctx).load("ghostdeck")
+        rule.setContent {
+            HomeScreen(
+                state = hosted,
+                pack = pack, launcher = launcher, icons = FakeIcons(), homePresses = emptyFlow(),
+                onPageChanged = { pageChanges += it; hosted = hosted.copy(currentPage = it) }, onSwipeUp = {}, onSwipeDown = {},
+                onLayoutChange = { transform -> hosted = hosted.copy(layout = transform(hosted.layout)) },
+                widgets = widgetRegistry,
+            )
+        }
+    }
+
     private fun show(editing: Boolean = false, layout: Layout = this.layout, apps: Map<AppKey, AppEntry> = this.apps) {
         val pack = ThemeRepository(ctx).load("ghostdeck")
         rule.setContent {
@@ -72,6 +112,7 @@ class EditModeTest {
                 pack = pack, launcher = launcher, icons = FakeIcons(), homePresses = emptyFlow(),
                 onPageChanged = {}, onSwipeUp = {}, onSwipeDown = {},
                 onEmptyLongPress = { editTriggered++ }, onDoneEditing = { done++ }, onLayoutChange = { changes += it },
+                widgets = widgetRegistry,
             )
         }
     }
@@ -106,6 +147,48 @@ class EditModeTest {
         assertEquals(1, done)
     }
 
+    @Test fun editBarAddsAPageAndMovesToIt() {
+        showEditable(layout)
+        rule.onNodeWithTag("edit-add-page").performClick()
+        rule.waitForIdle()
+        assertEquals(2, hosted.layout.pages.size)
+        assertEquals("the pager moved to the new page", 1, pageChanges.last())
+    }
+
+    @Test fun removePageIsOfferedOnlyOnAnEmptyPage() {
+        val two = Layout(pages = listOf(layout.pages[0], Page()))
+        showEditable(two, currentPage = 0)
+        rule.onAllNodesWithTag("edit-remove-page").assertCountEquals(0)
+        hosted = hosted.copy(currentPage = 1)
+        rule.waitForIdle()
+        rule.onNodeWithTag("edit-remove-page").assertIsDisplayed()
+    }
+
+    @Test fun removePageDropsTheEmptyPage() {
+        val two = Layout(pages = listOf(layout.pages[0], Page()))
+        showEditable(two, currentPage = 1)
+        rule.onNodeWithTag("edit-remove-page").performClick()
+        rule.waitForIdle()
+        assertEquals(1, hosted.layout.pages.size)
+        rule.onAllNodesWithTag("edit-remove-page").assertCountEquals(0)
+    }
+
+    @Test fun removePageIsHiddenWhileDraggingOnTheExtraPage() {
+        val two = Layout(pages = listOf(layout.pages[0], Page()))
+        showEditable(two)
+        val start = rule.onNodeWithTag("item-a").fetchSemanticsNode().boundsInRoot.center
+        rule.onRoot().performTouchInput { down(start) }
+        rule.mainClock.advanceTimeBy(800)
+        rule.onRoot().performTouchInput { moveTo(start + Offset(30f, 0f)) }
+        // Hold at the right edge: the drag auto-scrolls to the empty page, then to the extra drop page.
+        rule.onRoot().performTouchInput { moveTo(Offset(width - 4f, start.y)) }
+        rule.mainClock.advanceTimeBy(700)
+        rule.onNodeWithTag("edit-remove-page").assertIsDisplayed()
+        rule.mainClock.advanceTimeBy(700)
+        rule.onAllNodesWithTag("edit-remove-page").assertCountEquals(0)
+        rule.onRoot().performTouchInput { up() }
+    }
+
     @Test fun addAppsOpensThePicker() {
         show(editing = true)
         rule.onNodeWithTag("edit-add-apps").performClick()
@@ -115,6 +198,42 @@ class EditModeTest {
         assertEquals("a picked app lands in the first free whole cell", 3, placed.size)
         assertEquals(cell(2, 0), placed.last().cell)
         rule.onAllNodesWithTag("app-picker").assertCountEquals(0)
+    }
+
+    @Test fun addingTileScrollsToItsPage() {
+        val two = layout.copy(pages = layout.pages + Page(listOf(Placed(AppItem("c", key("gamma")), cell(0, 0)))))
+        val withGamma = apps + (key("gamma") to AppEntry(key("gamma"), "Gamma", ProfileKind.PERSONAL))
+        var current by androidx.compose.runtime.mutableStateOf(0)
+        val pack = ThemeRepository(ctx).load("ghostdeck")
+        rule.setContent {
+            HomeScreen(
+                state = HomeUiState(two, withGamma, emptySet(), currentPage = current),
+                pack = pack, launcher = launcher, icons = FakeIcons(), homePresses = emptyFlow(),
+                onPageChanged = {}, onSwipeUp = {}, onSwipeDown = {}, widgets = widgetRegistry,
+            )
+        }
+        rule.onAllNodesWithTag("item-c").assertCountEquals(0)
+        current = 1 // what the view model reports after a widget landed on page 2
+        rule.waitForIdle()
+        rule.onNodeWithTag("item-c").assertIsDisplayed()
+    }
+
+    @Test fun addWidgetsOpensTheUnifiedPicker() {
+        val picked = mutableListOf<TileKind>()
+        val pack = ThemeRepository(ctx).load("ghostdeck")
+        rule.setContent {
+            HomeScreen(
+                state = HomeUiState(layout, apps, emptySet(), editing = true),
+                pack = pack, launcher = launcher, icons = FakeIcons(), homePresses = emptyFlow(),
+                onPageChanged = {}, onSwipeUp = {}, onSwipeDown = {}, widgets = widgetRegistry,
+                onAddTile = { picked += it },
+            )
+        }
+        rule.onNodeWithTag("edit-add-widgets").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("widget-picker").assertIsDisplayed()
+        rule.onNodeWithTag("widget-tile-BATTERY").performClick()
+        assertEquals(listOf(TileKind.BATTERY), picked)
+        rule.onAllNodesWithTag("widget-picker").assertCountEquals(0)
     }
 
     @Test fun longPressOnItemOpensMenuAndLaunchesNothing() {
@@ -216,6 +335,22 @@ class EditModeTest {
         rule.onNodeWithTag("folder-sheet").assertIsDisplayed()
         pressBack()
         rule.onAllNodesWithTag("folder-sheet").assertCountEquals(0)
+    }
+
+    @Test fun folderMenuRenamesTheFolder() {
+        val folder = FolderItem("f", "Stuff", listOf(AppItem("fa", key("alpha")), AppItem("fb", key("beta"))))
+        val folderLayout = Layout(pages = listOf(Page(listOf(Placed(folder, cell(0, 0))))))
+        show(layout = folderLayout)
+        longPressAndDrag("item-f", null)
+        rule.onNodeWithTag("menu-rename").performClick()
+        rule.onAllNodesWithTag("item-menu").assertCountEquals(0)
+        rule.onNodeWithTag("rename-folder-field").performTextClearance()
+        rule.onNodeWithTag("rename-folder-field").performTextInput("Work")
+        rule.onNodeWithTag("rename-folder-save").assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithTag("rename-folder-cancel").assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithTag("rename-folder-save").performClick()
+        val renamed = changes.single()(folderLayout).findItem("f") as FolderItem
+        assertEquals("Work", renamed.name)
     }
 
     @Test fun menuTitleUsesCatalogLabel() {
@@ -349,4 +484,71 @@ class EditModeTest {
     @Test fun uninstallTargetIsDisabledForASystemApp() = dragAppAndCheckUninstall(system = true)
 
     @Test fun uninstallTargetIsEnabledForAUserApp() = dragAppAndCheckUninstall(system = false)
+
+    // ---- M2 widgets -------------------------------------------------------
+
+    private val widgetLayout = Layout(pages = listOf(Page(listOf(
+        Placed(TileItem("t1", TileKind.CLOCK), cell(0, 0, 2, 2)),
+        Placed(TileItem("t2", TileKind.BATTERY), cell(2, 0, 2, 2)),
+    ))))
+
+    @Test fun widgetResizeHandlesInEditMode() {
+        val widgetLayout = Layout(pages = listOf(Page(listOf(
+            Placed(TileItem("t1", TileKind.CLOCK), cell(2, 0, 2, 2)),
+            Placed(TileItem("t2", TileKind.BATTERY), cell(0, 2, 2, 2)),
+        ))))
+        show(editing = true, layout = widgetLayout)
+        val grid = rule.onNodeWithTag("page-grid").getBoundsInRoot()
+        val cellW = with(rule.density) { (grid.width / 5).toPx() }
+        rule.onNodeWithTag("resize-t2").assertIsDisplayed().performTouchInput {
+            down(center)
+            moveBy(Offset(cellW, 0f))
+            moveBy(Offset(cellW, 0f))
+            up()
+        }
+        val resized = changes.single()(widgetLayout)
+        assertEquals("a 2x2 tile dragged two cells wider becomes 4x2", cell(0, 2, 4, 2), resized.pages[0].placed.single { it.item.id == "t2" }.cell)
+    }
+
+    @Test fun noResizeHandlesOutsideEditMode() {
+        show(editing = false, layout = widgetLayout)
+        rule.onAllNodesWithTag("resize-t2").assertCountEquals(0)
+    }
+
+    @Test fun dropWidgetOntoWidgetCreatesStack() {
+        show(editing = true, layout = widgetLayout)
+        val from = rule.onNodeWithTag("widget-t2").getBoundsInRoot()
+        val to = rule.onNodeWithTag("widget-t1").getBoundsInRoot()
+        val by = with(rule.density) { Offset(((to.left + to.right) / 2 - (from.left + from.right) / 2).toPx(), 0f) }
+        longPressAndDrag("widget-t2", by)
+        val stacked = changes.single()(widgetLayout)
+        val stack = stacked.pages[0].placed.single().item as StackItem
+        assertEquals(listOf("t1", "t2"), stack.members.map { it.id })
+    }
+
+    @Test fun itemMenuSetsAlwaysOrVoid() {
+        show(editing = true, layout = widgetLayout)
+        longPressAndDrag("widget-t1", null)
+        rule.onNodeWithTag("item-menu-title", useUnmergedTree = true).assertTextEquals("Clock")
+        rule.onNodeWithTag("menu-always").assertIsSelected()
+        rule.onNodeWithTag("menu-void").performClick()
+        assertEquals(WidgetVisibility.VOID, (changes.single()(widgetLayout).findItem("t1") as TileItem).visibility)
+        rule.onAllNodesWithTag("item-menu").assertCountEquals(0)
+
+        val voided = changes.single()(widgetLayout)
+        changes.clear()
+        rule.onNodeWithTag("widget-t1") // still placed
+        longPressAndDrag("widget-t1", null)
+        rule.onNodeWithTag("menu-always").performClick()
+        assertEquals(WidgetVisibility.ALWAYS, (changes.single()(voided).findItem("t1") as TileItem).visibility)
+    }
+
+    @Test fun dropInPlaceKeepsPosition() {
+        val wide = Layout(pages = listOf(Page(listOf(Placed(TileItem("w", TileKind.SYSTEM), cell(0, 1, 4, 2))))))
+        show(editing = true, layout = wide)
+        // Grab the centre of a 4x2 widget and wiggle without leaving its cell: it lands where it was.
+        longPressAndDrag("widget-w", Offset(30f, 0f))
+        val after = changes.single()(wide)
+        assertEquals(cell(0, 1, 4, 2), after.pages[0].placed.single().cell)
+    }
 }

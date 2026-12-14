@@ -3,6 +3,7 @@ package net.cybercoretech.ghostdeck.home
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,7 +38,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -53,6 +57,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -65,18 +70,25 @@ import net.cybercoretech.ghostdeck.home.edit.DropGeometry
 import net.cybercoretech.ghostdeck.icons.IconProvider
 import net.cybercoretech.ghostdeck.model.AppItem
 import net.cybercoretech.ghostdeck.model.AppKey
+import net.cybercoretech.ghostdeck.model.AppWidgetItem
+import net.cybercoretech.ghostdeck.model.BadgeStyle
 import net.cybercoretech.ghostdeck.model.FolderItem
 import net.cybercoretech.ghostdeck.model.Item
 import net.cybercoretech.ghostdeck.model.ItemAction
 import net.cybercoretech.ghostdeck.model.LaunchApp
 import net.cybercoretech.ghostdeck.model.LaunchShortcut
 import net.cybercoretech.ghostdeck.model.ShortcutItem
+import net.cybercoretech.ghostdeck.model.StackItem
+import net.cybercoretech.ghostdeck.model.TileItem
 import net.cybercoretech.ghostdeck.model.ShowShortcuts
+import net.cybercoretech.ghostdeck.model.isOn
 import net.cybercoretech.ghostdeck.platform.AppLauncher
+import net.cybercoretech.ghostdeck.theme.Contrast
 import net.cybercoretech.ghostdeck.ui.theme.GhostdeckFonts
 import net.cybercoretech.ghostdeck.ui.theme.LocalMotionPolicy
 import net.cybercoretech.ghostdeck.ui.theme.LocalTokens
 import net.cybercoretech.ghostdeck.ui.theme.materialize
+import net.cybercoretech.ghostdeck.widgets.WidgetRegistry
 
 private const val SWIPE_UP_DP = 24
 private const val STAGGER_MS = 20L
@@ -86,6 +98,12 @@ private const val DRAGGING_ALPHA = 0.25f
 private val BADGE_DOT_SIZE = 8.dp
 private val BADGE_DOT_TOP = 4.dp
 private val BADGE_DOT_END = 8.dp
+private val BADGE_MIN_SIZE = 16.dp
+private val BADGE_H_PAD = 4.dp
+private val BADGE_V_PAD = 1.dp
+
+/** Counts above this read "99+": a pill has to stay pill-sized. */
+const val MAX_BADGE = 99
 
 /** What every tile needs from the home screen. */
 data class TileEnv(
@@ -98,6 +116,8 @@ data class TileEnv(
     val gridBounds: Boolean = false,
     /** Notification counts keyed "package/userSerial"; empty unless the user opted in. */
     val badges: Map<String, Int>,
+    /** How badges are drawn: nothing, a dot, or the count itself. */
+    val badgeStyle: BadgeStyle = BadgeStyle.OFF,
     val launcher: AppLauncher,
     val icons: IconProvider,
     val openFolder: (FolderItem) -> Unit,
@@ -112,6 +132,15 @@ data class TileEnv(
     val shownTiles: MutableSet<String> = HashSet(),
     /** Test hook: told each time a tile composes. */
     val onTileComposed: ((String) -> Unit)? = null,
+    /** Draws widgets, tiles and stacks, and says when a Void one is relevant. */
+    val widgets: WidgetRegistry = WidgetRegistry(),
+    /** Edit mode: Void widgets show (dimmed) so they can be moved, and widgets get resize handles. */
+    val editing: Boolean = false,
+    val reduceMotion: Boolean = false,
+    /** Edit mode: resizes a grid widget to a new span in sub-units. */
+    val onResize: ((itemId: String, spanX: Int, spanY: Int) -> Unit)? = null,
+    /** A stack drawn without its hidden members reports the member it now shows by id, so the index maps back. */
+    val onStackShown: ((stackId: String, memberId: String) -> Unit)? = null,
 )
 
 /** Colour of the soft dark halo behind light home text and dots, so they read on any wallpaper (as Launcher3 does). */
@@ -146,6 +175,10 @@ fun TileEnv.stateOf(item: Item): TileState = when (item) {
     is ShortcutItem -> tileState(item.userSerial, hasEntry = true, unavailableUsers, profiles)
     // A folder whose every child is hidden is hidden too, so its name gives nothing away.
     is FolderItem -> if (item.children.isNotEmpty() && item.children.all { stateOf(it) == TileState.Hidden }) TileState.Hidden else TileState.Normal
+    // An AppWidget of a locked Private Space is hidden like its apps; a paused profile's widget is dimmed.
+    is AppWidgetItem -> tileState(item.userSerial, hasEntry = true, unavailableUsers, profiles)
+    is TileItem -> TileState.Normal
+    is StackItem -> if (item.members.isNotEmpty() && item.members.all { stateOf(it) == TileState.Hidden }) TileState.Hidden else TileState.Normal
 }
 
 /** The launcher activity a shortcut belongs to (for its icon and shortcut list), or a class-less key if unknown. */
@@ -157,7 +190,10 @@ fun TileEnv.visibleChildren(folder: FolderItem): List<Item> = folder.children.fi
 
 /** One home, dock or folder item: icon, label, tap, swipe-up action. [index] staggers the first appearance. */
 @Composable
-fun ItemTile(item: Item, env: TileEnv, iconSize: Dp, showLabel: Boolean, index: Int, modifier: Modifier = Modifier) {
+fun ItemTile(
+    item: Item, env: TileEnv, iconSize: Dp, showLabel: Boolean, index: Int, modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+) {
     env.onTileComposed?.let { hook -> SideEffect { hook(item.id) } }
     // Hidden items keep their cell (nothing is placed over them) but draw nothing and take no input or semantics.
     if (env.stateOf(item) == TileState.Hidden) {
@@ -172,23 +208,24 @@ fun ItemTile(item: Item, env: TileEnv, iconSize: Dp, showLabel: Boolean, index: 
             if (geometry == null) Modifier
             else Modifier.onGloballyPositioned { geometry.items[item.id] = DropGeometry.Entry(it.boundsInRoot(), env.layer) },
         )
-    ItemTileContent(item, env, iconSize, showLabel, index, tracked)
+    ItemTileContent(item, env, iconSize, showLabel, index, tracked, onLongClick)
 }
 
 @Composable
-private fun ItemTileContent(item: Item, env: TileEnv, iconSize: Dp, showLabel: Boolean, index: Int, modifier: Modifier) {
+private fun ItemTileContent(item: Item, env: TileEnv, iconSize: Dp, showLabel: Boolean, index: Int, modifier: Modifier, onLongClick: (() -> Unit)?) {
     when (item) {
         is AppItem -> {
             val entry = env.apps[item.app]
             val available = env.stateOf(item) == TileState.Normal
             val label = item.customLabel ?: entry?.label ?: item.app.packageName.substringAfterLast('.')
             AppIcon(
-                id = item.id, label = label, available = available, showLabel = showLabel, index = index, modifier = modifier,
+                id = item.id, label = label, available = available, showLabel = showLabel, index = index, iconSize = iconSize, modifier = modifier,
                 announce = env.profiles[item.app.userSerial]?.spoken(), alreadyShown = item.id in env.shownTiles, onShown = { env.shownTiles += item.id },
                 swipeUp = item.swipeUp, showSwipeMark = env.swipeMarks,
-                badge = env.badges.hasCount(item.app.packageName, item.app.userSerial),
+                badgeCount = env.badgeCountOf(item), badgeStyle = env.badgeStyle,
                 onTap = { env.launcher.launch(item.app, it) },
                 onSwipeUp = { runAction(item.swipeUp, item, env, it) },
+                onLongClick = onLongClick,
                 icon = { AppImage(item.app, iconSize, env.icons) },
             )
         }
@@ -196,31 +233,40 @@ private fun ItemTileContent(item: Item, env: TileEnv, iconSize: Dp, showLabel: B
             val owner = item.ownerKey(env.apps)
             AppIcon(
                 id = item.id, label = item.label, available = env.stateOf(item) == TileState.Normal,
-                showLabel = showLabel, index = index, modifier = modifier,
+                showLabel = showLabel, index = index, iconSize = iconSize, modifier = modifier,
                 announce = env.profiles[item.userSerial]?.spoken(), alreadyShown = item.id in env.shownTiles, onShown = { env.shownTiles += item.id },
                 swipeUp = item.swipeUp, showSwipeMark = env.swipeMarks,
-                badge = env.badges.hasCount(item.packageName, item.userSerial),
+                badgeCount = env.badgeCountOf(item), badgeStyle = env.badgeStyle,
                 onTap = { env.launcher.launchShortcut(item, it) },
                 onSwipeUp = { runAction(item.swipeUp, item, env, it) },
+                onLongClick = onLongClick,
                 icon = { AppImage(owner, iconSize, env.icons) },
             )
         }
         is FolderItem -> AppIcon(
-            id = item.id, label = item.name, available = true, showLabel = showLabel, index = index, modifier = modifier,
+            id = item.id, label = item.name, available = true, showLabel = showLabel, index = index, iconSize = iconSize, modifier = modifier,
             announce = env.visibleChildren(item).size.let { n -> "folder, $n ${if (n == 1) "item" else "items"}" },
             alreadyShown = item.id in env.shownTiles, onShown = { env.shownTiles += item.id },
             swipeUp = null, showSwipeMark = false,
-            badge = env.visibleChildren(item).any {
-                when (it) {
-                    is AppItem -> env.badges.hasCount(it.app.packageName, it.app.userSerial)
-                    is ShortcutItem -> env.badges.hasCount(it.packageName, it.userSerial)
-                    is FolderItem -> false
-                }
-            },
+            badgeCount = env.badgeCountOf(item), badgeStyle = env.badgeStyle,
             onTap = { env.openFolder(item) }, onSwipeUp = {},
+            onLongClick = onLongClick,
             icon = { FolderGlyph(item, iconSize, env) },
         )
+        // On the grid widgets are drawn at their span by WidgetCell; as an icon-sized tile (the drag ghost) a
+        // plain glass plate stands in, so an AppWidget is never inflated twice.
+        is AppWidgetItem, is TileItem, is StackItem -> WidgetGhost(item, modifier)
     }
+}
+
+/** An icon-sized stand-in for a widget being dragged. */
+@Composable
+private fun WidgetGhost(item: Item, modifier: Modifier) {
+    val tokens = LocalTokens.current
+    Box(
+        modifier.testTag("item-${item.id}").background(tokens.glass.copy(alpha = tokens.glassAlpha), RoundedCornerShape(16.dp))
+            .semantics { contentDescription = widgetTitle(item) },
+    )
 }
 
 /** What a screen reader adds after the label for an app of this profile. Personal apps add nothing. */
@@ -230,8 +276,13 @@ private fun ProfileKind.spoken(): String? = when (this) {
     else -> null
 }
 
-private fun Map<String, Int>.hasCount(packageName: String, userSerial: Long) =
-    (this[BadgeCounts.key(packageName, userSerial)] ?: 0) > 0
+/** Notifications waiting for [item]: an app's own count, or a folder's summed over the children it shows. */
+fun TileEnv.badgeCountOf(item: Item): Int = when (item) {
+    is AppItem -> badges[BadgeCounts.key(item.app.packageName, item.app.userSerial)] ?: 0
+    is ShortcutItem -> badges[BadgeCounts.key(item.packageName, item.userSerial)] ?: 0
+    is FolderItem -> visibleChildren(item).sumOf { badgeCountOf(it) }
+    is AppWidgetItem, is TileItem, is StackItem -> 0
+}
 
 private fun runAction(action: ItemAction?, item: Item, env: TileEnv, bounds: android.graphics.Rect?) {
     when (action) {
@@ -251,9 +302,12 @@ fun AppIcon(
     available: Boolean,
     showLabel: Boolean,
     index: Int,
+    /** The icon's drawn size: the badge text is clamped by it. */
+    iconSize: Dp,
     swipeUp: ItemAction?,
     showSwipeMark: Boolean,
-    badge: Boolean,
+    badgeCount: Int,
+    badgeStyle: BadgeStyle,
     onTap: (android.graphics.Rect?) -> Unit,
     onSwipeUp: (android.graphics.Rect?) -> Unit,
     modifier: Modifier = Modifier,
@@ -262,6 +316,8 @@ fun AppIcon(
     /** True when this tile has already materialized once (its page is being revisited). */
     alreadyShown: Boolean = false,
     onShown: () -> Unit = {},
+    /** When set, a long press runs it (and a plain tap still runs [onTap]). */
+    onLongClick: (() -> Unit)? = null,
     icon: @Composable () -> Unit,
 ) {
     val tokens = LocalTokens.current
@@ -297,22 +353,33 @@ fun AppIcon(
             }
         }
     } else Modifier
+    // What the badge says, or null when no badge is drawn. Off draws nothing even if counts arrived.
+    val badgeNote = when {
+        !badgeStyle.isOn || badgeCount <= 0 -> null
+        badgeStyle == BadgeStyle.NUMERIC -> "$badgeCount notification${if (badgeCount == 1) "" else "s"}"
+        else -> "has notifications"
+    }
     Box(
         modifier
             .testTag("item-$id")
             .materialize(visible = shown, reduceMotion = reduceMotion || alreadyShown)
             .alpha(if (available) 1f else UNAVAILABLE_ALPHA)
             .onGloballyPositioned { coords.layout = it }
-            // TalkBack hears the label, then the profile or folder note (as the node's state), and
-            // "has notifications" when the dot is showing.
+            // TalkBack hears the label and the badge note, then the profile or folder note (as the node's state).
             .then(
-                if (showLabel && !badge && announce == null) Modifier
+                if (showLabel && badgeNote == null && announce == null) Modifier
                 else Modifier.semantics {
-                    if (badge || !showLabel) contentDescription = if (badge) "$label, has notifications" else label
+                    if (badgeNote != null || !showLabel) contentDescription = if (badgeNote != null) "$label, $badgeNote" else label
                     if (announce != null) stateDescription = announce
                 },
             )
-            .clickable(enabled = available) { onTap(coords.windowRect()) }
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(enabled = available, onClick = { onTap(coords.windowRect()) }, onLongClick = onLongClick)
+                } else {
+                    Modifier.clickable(enabled = available) { onTap(coords.windowRect()) }
+                },
+            )
             .then(swipeModifier),
     ) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -322,7 +389,7 @@ fun AppIcon(
                     label,
                     // The tile's own description already carries the label when a badge is showing.
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp)
-                        .then(if (badge) Modifier.clearAndSetSemantics {} else Modifier),
+                        .then(if (badgeNote != null) Modifier.clearAndSetSemantics {} else Modifier),
                     style = homeLabelStyle(tokens.text, LocalDensity.current.density),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -330,18 +397,61 @@ fun AppIcon(
                 )
             }
         }
-        // A dot, never a number: counts would be one more thing competing for attention.
-        if (badge) {
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(top = BADGE_DOT_TOP, end = BADGE_DOT_END)
-                    .testTag("badge-$id").size(BADGE_DOT_SIZE).background(tokens.accent, CircleShape),
-            )
+        // DOT is the quiet default; NUMERIC spells the count out on a pill.
+        if (badgeNote != null) {
+            Box(Modifier.align(Alignment.TopEnd).padding(top = BADGE_DOT_TOP, end = BADGE_DOT_END)) {
+                BadgeMark(id, badgeCount, badgeStyle, iconSize)
+            }
         }
         // Overlaid at the bottom edge so it never competes with the label for height.
         if (swipeUp != null && showSwipeMark) {
             Box(Modifier.align(Alignment.BottomCenter).testTag("swipe-mark-$id").size(4.dp).background(tokens.accent, CircleShape))
         }
     }
+}
+
+/** The badge itself: a dot for [BadgeStyle.DOT], a capped count pill for [BadgeStyle.NUMERIC]. */
+@Composable
+private fun BadgeMark(id: String, count: Int, style: BadgeStyle, iconSize: Dp) {
+    val tokens = LocalTokens.current
+    when (style) {
+        BadgeStyle.OFF -> Unit
+        BadgeStyle.DOT -> Box(
+            Modifier.testTag("badge-$id").size(BADGE_DOT_SIZE).background(tokens.accent, CircleShape),
+        )
+        BadgeStyle.NUMERIC -> Box(
+            Modifier.testTag("badge-$id").defaultMinSize(BADGE_MIN_SIZE, BADGE_MIN_SIZE)
+                .background(tokens.accent, RoundedCornerShape(50)).padding(horizontal = BADGE_H_PAD, vertical = BADGE_V_PAD),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                if (count > MAX_BADGE) "99+" else "$count",
+                Modifier.testTag("badge-count-$id"),
+                color = onAccent(tokens.accent),
+                fontFamily = GhostdeckFonts.ui,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = badgeFontSize(count, iconSize, LocalDensity.current.fontScale),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+/**
+ * The pill's text size: smaller as digits are added, capped by the icon it sits on, and divided by the
+ * font scale so a large system font cannot grow the badge past the icon (it is a mark, not prose).
+ */
+internal fun badgeFontSize(count: Int, iconSize: Dp, fontScale: Float = 1f): TextUnit {
+    val digits = if (count > MAX_BADGE) 3 else "$count".length
+    val base = when (digits) { 1 -> 10f; 2 -> 9f; else -> 8f }
+    return (minOf(base, iconSize.value * 0.22f) / fontScale.coerceAtLeast(1f)).sp
+}
+
+/** Black or white, whichever reads better on [background] (WCAG contrast). */
+internal fun onAccent(background: Color): Color {
+    val rgb = background.toArgb() and 0xFFFFFF
+    return if (Contrast.ratio(rgb, 0x000000) >= Contrast.ratio(rgb, 0xFFFFFF)) Color.Black else Color.White
 }
 
 private class CoordsHolder {
@@ -383,7 +493,7 @@ private fun FolderGlyph(folder: FolderItem, size: Dp, env: TileEnv) {
                         val key = when (child) {
                             is AppItem -> child.app
                             is ShortcutItem -> child.ownerKey(env.apps)
-                            is FolderItem -> null
+                            is FolderItem, is AppWidgetItem, is TileItem, is StackItem -> null
                         }
                         if (key != null) AppImage(key, mini, env.icons) else Spacer(Modifier.size(mini))
                     }

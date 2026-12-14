@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -24,6 +26,7 @@ import net.cybercoretech.ghostdeck.catalog.AppEntry
 import net.cybercoretech.ghostdeck.catalog.ProfileKind
 import net.cybercoretech.ghostdeck.icons.IconPack
 import net.cybercoretech.ghostdeck.model.AppKey
+import net.cybercoretech.ghostdeck.model.BadgeStyle
 import net.cybercoretech.ghostdeck.model.GridSize
 import net.cybercoretech.ghostdeck.model.Layout
 import net.cybercoretech.ghostdeck.model.Prefs
@@ -50,6 +53,7 @@ class SettingsScreenTest {
     private val gridRequests = mutableListOf<GridSize>()
     private val dockRequests = mutableListOf<Int>()
     private var accessOpened = 0
+    private var wallpaperOpened = 0
     /** When false, requests are recorded but the layout isn't updated: the save round-trip hasn't come back yet. */
     private var applyGrid = true
     /** The grid as the view model's config holds it; transforms apply to this, as HomeViewModel does. */
@@ -80,6 +84,7 @@ class SettingsScreenTest {
                 },
                 onUnhide = { key -> layout = layout.copy(hidden = layout.hidden - key) },
                 onOpenNotificationAccess = { accessOpened++ },
+                onWallpaper = { wallpaperOpened++ },
                 onLabsUnlocked = { prefs = prefs.copy(labsUnlocked = true) },
                 onExportDiagnostics = {},
                 onClose = {},
@@ -119,33 +124,81 @@ class SettingsScreenTest {
         assertTrue(dockRequests.all { it in 0..6 })
     }
 
-    @Test fun badgesToggleOpensListenerSettingsWhenNotGranted() {
+    @Test fun badgeStyleChoiceWritesThePref() {
+        show()
+        click("setting-badges-numeric")
+        assertEquals(BadgeStyle.NUMERIC, prefs.badgeStyle)
+        rule.onNodeWithTag("setting-badges-numeric").assertIsSelected()
+        rule.onNodeWithTag("setting-badges-dot").assertIsNotSelected()
+    }
+
+    @Test fun badgeStyleChoiceOpensListenerSettingsWhenNotGranted() {
         access = false
         show()
-        click("setting-badges")
+        click("setting-badges-dot")
         assertEquals(1, accessOpened)
-        assertTrue(prefs.badges)
-        click("setting-badges") // turning off never needs the system screen
+        assertEquals(BadgeStyle.DOT, prefs.badgeStyle)
+        click("setting-badges-off") // turning off never needs the system screen
         assertEquals(1, accessOpened)
-        assertEquals(false, prefs.badges)
+        assertEquals(BadgeStyle.OFF, prefs.badgeStyle)
+        click("setting-badges-numeric")
+        assertEquals(2, accessOpened)
+        assertEquals(BadgeStyle.NUMERIC, prefs.badgeStyle)
     }
 
-    @Test fun badgesToggleStaysInAppWhenAccessAlreadyGranted() {
+    @Test fun badgeStyleChoiceStaysInAppWhenAccessAlreadyGranted() {
         access = true
         show()
-        click("setting-badges")
+        click("setting-badges-numeric")
         assertEquals(0, accessOpened)
-        assertTrue(prefs.badges)
+        assertEquals(BadgeStyle.NUMERIC, prefs.badgeStyle)
     }
 
-    @Test fun iconPackListIncludesSystemDefault() {
+    @Test fun wallpaperRowCallsBack() {
         show()
-        rule.onNodeWithTag("iconpack-system").performScrollTo().assertIsDisplayed()
+        click("setting-wallpaper")
+        assertEquals(1, wallpaperOpened)
+    }
+
+    @Test fun iconStyleRadioWritesPref() {
+        show()
+        listOf("system", "pack", "spectral").forEach { rule.onNodeWithTag("iconstyle-$it").performScrollTo().assertIsDisplayed() }
+        click("iconstyle-spectral")
+        assertEquals("spectral", prefs.iconStyle)
+        click("iconstyle-pack")
+        assertEquals("pack", prefs.iconStyle)
+        // "Icon pack" shows the M1 pack picker.
         rule.onNodeWithTag("iconpack-org.example.pack").performScrollTo().assertIsDisplayed()
         click("iconpack-org.example.pack")
         assertEquals("org.example.pack", prefs.iconPack)
-        click("iconpack-system")
-        assertEquals(null, prefs.iconPack)
+        click("iconstyle-system")
+        assertEquals("system", prefs.iconStyle)
+        assertEquals("choosing System also clears the pack", null, prefs.iconPack)
+        rule.onAllNodesWithTag("iconpack-org.example.pack").assertCountEquals(0)
+    }
+
+    @Test fun iconPackPickerOnlyUnderThePackStyle() {
+        show()
+        rule.onAllNodesWithTag("iconpack-org.example.pack").assertCountEquals(0)
+        click("iconstyle-spectral")
+        rule.onAllNodesWithTag("iconpack-org.example.pack").assertCountEquals(0)
+    }
+
+    @Test fun iconStyleRadiosAreRadioButtonsAndReflectThePref() {
+        prefs = prefs.copy(iconStyle = "spectral")
+        show()
+        rule.onNodeWithTag("iconstyle-spectral").performScrollTo().assertIsSelected()
+        rule.onNodeWithTag("iconstyle-system").assertIsNotSelected()
+    }
+
+    @Test fun leftPanelToggleWritesPref() {
+        show()
+        rule.onNodeWithTag("setting-left-panel").performScrollTo().assertIsOff()
+        click("setting-left-panel")
+        assertTrue(prefs.leftPanel)
+        rule.onNodeWithTag("setting-left-panel").assertIsOn()
+        click("setting-left-panel")
+        assertEquals(false, prefs.leftPanel)
     }
 
     @Test fun themePickerListsBundledPacks() {

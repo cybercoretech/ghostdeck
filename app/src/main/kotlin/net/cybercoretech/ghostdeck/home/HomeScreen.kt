@@ -6,7 +6,10 @@ import android.os.IBinder
 import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -32,18 +36,33 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.PointerEventPass
+import net.cybercoretech.ghostdeck.model.TileKind
+import net.cybercoretech.ghostdeck.model.WidgetVisibility
+import net.cybercoretech.ghostdeck.widgets.WidgetRegistry
 import kotlinx.coroutines.flow.Flow
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
@@ -51,18 +70,28 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.layout.onSizeChanged
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import net.cybercoretech.ghostdeck.catalog.CatalogState
 import net.cybercoretech.ghostdeck.edit.DragSource
 import net.cybercoretech.ghostdeck.edit.DropOutcome
 import net.cybercoretech.ghostdeck.edit.placeFirstFree
 import net.cybercoretech.ghostdeck.edit.setHidden
 import net.cybercoretech.ghostdeck.home.edit.AppPickerSheet
+import net.cybercoretech.ghostdeck.home.edit.WidgetPickerSheet
+import net.cybercoretech.ghostdeck.model.SUB
+import net.cybercoretech.ghostdeck.widgets.host.ProviderEntry
+import net.cybercoretech.ghostdeck.widgets.host.WidgetProviderSource
+import net.cybercoretech.ghostdeck.widgets.host.clampToProviderMin
+import net.cybercoretech.ghostdeck.widgets.host.pickableProviders
 import net.cybercoretech.ghostdeck.home.edit.DragLayer
 import net.cybercoretech.ghostdeck.home.edit.EditBar
 import net.cybercoretech.ghostdeck.home.edit.EditCallbacks
 import net.cybercoretech.ghostdeck.home.edit.EditSession
 import net.cybercoretech.ghostdeck.home.edit.ItemMenu
+import net.cybercoretech.ghostdeck.home.edit.MIN_TOUCH
 import net.cybercoretech.ghostdeck.home.edit.editGestures
 import net.cybercoretech.ghostdeck.model.AppItem
 import net.cybercoretech.ghostdeck.model.AppKey
@@ -72,9 +101,20 @@ import net.cybercoretech.ghostdeck.model.Layout
 import net.cybercoretech.ghostdeck.model.LayoutResult
 import net.cybercoretech.ghostdeck.model.Page
 import net.cybercoretech.ghostdeck.model.ShortcutItem
+import net.cybercoretech.ghostdeck.model.StackItem
+import net.cybercoretech.ghostdeck.model.TileItem
+import net.cybercoretech.ghostdeck.model.addPage
 import net.cybercoretech.ghostdeck.model.remove
+import net.cybercoretech.ghostdeck.model.removePage
+import net.cybercoretech.ghostdeck.model.renameFolder
+import net.cybercoretech.ghostdeck.model.setSpan
+import net.cybercoretech.ghostdeck.model.setStackShown
+import net.cybercoretech.ghostdeck.model.takeOutOfFolder
+import net.cybercoretech.ghostdeck.model.setWidgetVisibility
+import net.cybercoretech.ghostdeck.model.unstack
 import net.cybercoretech.ghostdeck.model.setSwipeUp
 import net.cybercoretech.ghostdeck.platform.AppShortcut
+import net.cybercoretech.ghostdeck.model.AppWidgetItem
 import net.cybercoretech.ghostdeck.model.FolderItem
 import net.cybercoretech.ghostdeck.model.Item
 import net.cybercoretech.ghostdeck.model.findItem
@@ -122,15 +162,32 @@ fun HomeScreen(
     wallpaperOffsets: WallpaperOffsets? = null,
     /** Test hook: called each time a tile composes (recomposition counting). */
     onTileComposed: ((String) -> Unit)? = null,
+    /** Renderers and Void relevance for widgets; AppContainer's in the app. */
+    widgets: WidgetRegistry? = null,
+    /** Builds the provider source for the real cell size in dp; null means no Android widgets are offered. */
+    widgetProviders: ((cellWidthDp: Int, cellHeightDp: Int) -> WidgetProviderSource)? = null,
+    /** A built-in tile was chosen in the widget picker. */
+    onAddTile: (TileKind) -> Unit = {},
+    /** An Android widget was chosen in the widget picker; the activity runs the bind flow. */
+    onPickProvider: (ProviderEntry) -> Unit = {},
+    /** True while a bind is in flight: the picker's Android widget rows are disabled. */
+    widgetBusy: Boolean = false,
 ) {
     GhostdeckTheme(pack) {
+        val registry = widgets ?: remember { WidgetRegistry() }
         val tokens = LocalTokens.current
         val reduceMotion = LocalMotionPolicy.current.reduceMotion
         val layoutPageCount = state.layout.pages.size.coerceAtLeast(1)
+        val scope = rememberCoroutineScope()
         var openFolderId by remember { mutableStateOf<String?>(null) }
         var menu by remember { mutableStateOf<MenuTarget?>(null) }
+        var renaming by remember { mutableStateOf<FolderItem?>(null) }
         var showPicker by remember { mutableStateOf(false) }
+        var showWidgetPicker by remember { mutableStateOf(false) }
         var rootWidth by remember { mutableIntStateOf(0) }
+        var panelOpen by remember { mutableStateOf(false) }
+        val panelEnabled = state.prefs.leftPanel && !state.editing
+        if (!panelEnabled && panelOpen) panelOpen = false
 
         // isSystemApp is a binder call: it is answered from a cache that fills off the main thread when editing starts.
         // Until an app is known it counts as not uninstallable (the safe answer).
@@ -147,6 +204,24 @@ fun HomeScreen(
             systemAppsVersion++
         }
         LaunchedEffect(state.layout, session.isDragging) { session.sync(state.layout) }
+
+        // Android widget providers: read off the main thread when edit mode starts or the picker opens, at the real cell size.
+        val density = LocalDensity.current
+        val previewPx = with(density) { 48.dp.roundToPx() }
+        var providerSource by remember { mutableStateOf<WidgetProviderSource?>(null) }
+        var providers by remember { mutableStateOf<List<ProviderEntry>>(emptyList()) }
+        val latestProviders by rememberUpdatedState(providers)
+        LaunchedEffect(widgetProviders, state.editing, showWidgetPicker) {
+            val factory = widgetProviders ?: return@LaunchedEffect
+            if (!state.editing && !showWidgetPicker) return@LaunchedEffect
+            val grid = state.layout.grid
+            val rect = session.geometry.grids.values.firstOrNull()
+            val cellW = rect?.let { (it.width / grid.cols / density.density).toInt() }?.takeIf { it > 0 } ?: 80
+            val cellH = rect?.let { (it.height / grid.rows / density.density).toInt() }?.takeIf { it > 0 } ?: 100
+            val source = factory(cellW, cellH)
+            providerSource = source
+            providers = withContext(Dispatchers.IO) { runCatching { source.list() }.getOrDefault(emptyList()) }
+        }
         // While dragging, one extra empty page at the end is a drop target for a new page.
         val pageCount = layoutPageCount + if (session.isDragging) 1 else 0
         val pagerState = rememberPagerState(initialPage = state.currentPage.coerceIn(0, pageCount - 1)) { pageCount }
@@ -160,8 +235,8 @@ fun HomeScreen(
         }
         val callbacks = rememberUpdatedState(
             EditCallbacks(
-                enabled = menu == null && !showPicker,
-                allowEmptyLongPress = menu == null && !showPicker && openFolderId == null,
+                enabled = menu == null && !showPicker && !showWidgetPicker && !panelOpen && openFolderId == null && renaming == null,
+                allowEmptyLongPress = menu == null && !showPicker && !showWidgetPicker && openFolderId == null && !panelOpen,
                 grid = state.layout.grid,
                 fineByDefault = state.prefs.fineGrid,
                 resolve = { state.layout.findItem(it) },
@@ -207,16 +282,28 @@ fun HomeScreen(
                 openFolderId = null
                 menu = null
                 showPicker = false
+                showWidgetPicker = false
+                panelOpen = false
                 if (latestEditing) latestDoneEditing()
                 if (latestReduceMotion) pagerState.scrollToPage(0) else pagerState.animateScrollToPage(0)
             }
         }
         LaunchedEffect(pagerState) { snapshotFlow { pagerState.settledPage }.collect(onPageChanged) }
-        // Back closes the topmost layer: item menu, picker, folder sheet, then edit mode.
-        BackHandler(enabled = menu != null || showPicker || openFolderId != null || state.editing) {
+        // The view model moved the current page (a widget was added on another page): follow it. Swipes report to the
+        // view model after they settle, so they never trigger this.
+        LaunchedEffect(state.currentPage, pageCount) {
+            val target = state.currentPage
+            if (target in 0 until pageCount && target != pagerState.settledPage) {
+                if (latestReduceMotion) pagerState.scrollToPage(target) else pagerState.animateScrollToPage(target)
+            }
+        }
+        // Back closes the topmost layer: rename dialog, item menu, picker, folder sheet, then edit mode.
+        BackHandler(enabled = renaming != null || menu != null || showPicker || showWidgetPicker || openFolderId != null || state.editing) {
             when {
+                renaming != null -> renaming = null
                 menu != null -> menu = null
                 showPicker -> showPicker = false
+                showWidgetPicker -> showWidgetPicker = false
                 openFolderId != null -> openFolderId = null
                 else -> onDoneEditing()
             }
@@ -239,21 +326,46 @@ fun HomeScreen(
         val shownTiles = remember { HashSet<String>() }
         // Remembered on its inputs: an unrelated recomposition (page change, edit chrome) must not recompose every tile.
         val draggingId = session.dragItem?.id
+        val latestLayoutChange by rememberUpdatedState(onLayoutChange)
         val env = remember(
             state.apps, state.unavailableUsers, state.profiles, state.prefs.swipeMarks, state.prefs.debugGridBounds, state.badges,
-            launcher, icons, session, draggingId, shownTiles, onTileComposed,
+            state.prefs.badgeStyle,
+            launcher, icons, session, draggingId, shownTiles, onTileComposed, registry, state.editing, reduceMotion,
         ) {
             TileEnv(
                 apps = state.apps, unavailableUsers = state.unavailableUsers, profiles = state.profiles, swipeMarks = state.prefs.swipeMarks, gridBounds = state.prefs.debugGridBounds, badges = state.badges,
+                badgeStyle = state.prefs.badgeStyle,
                 launcher = launcher, icons = icons,
                 openFolder = { openFolderId = it.id }, showShortcuts = { menu = MenuTarget(it.id) },
                 geometry = session.geometry, draggingId = draggingId,
                 shownTiles = shownTiles, onTileComposed = onTileComposed,
+                widgets = registry, editing = state.editing, reduceMotion = reduceMotion,
+                onResize = if (!state.editing) null else { id, sx, sy ->
+                    latestLayoutChange { l ->
+                        // An Android widget can't be made smaller than its provider allows.
+                        val min = (l.findItem(id) as? AppWidgetItem)?.let { w ->
+                            latestProviders.firstOrNull { it.provider.flattenToString() == w.provider && it.userSerial == w.userSerial }?.minResizeCells
+                        }
+                        val (cols, rows) = if (min == null) sx / SUB to sy / SUB else clampToProviderMin(sx / SUB, sy / SUB, min)
+                        (l.setSpan(id, cols * SUB, rows * SUB) as? LayoutResult.Ok)?.layout ?: l
+                    }
+                },
+                onStackShown = { stackId, memberId ->
+                    latestLayoutChange { l ->
+                        val i = (l.findItem(stackId) as? StackItem)?.members?.indexOfFirst { it.id == memberId } ?: -1
+                        if (i < 0) l else (l.setStackShown(stackId, i) as? LayoutResult.Ok)?.layout ?: l
+                    }
+                },
             )
         }
         val thresholdPx = with(LocalDensity.current) { PAGE_SWIPE_DP.dp.toPx() }
         Box(
-            Modifier.fillMaxSize().onSizeChanged { rootWidth = it.width }.editGestures(session, callbacks).pointerInput(onSwipeUp, onSwipeDown) {
+            Modifier.fillMaxSize().onSizeChanged { rootWidth = it.width }.editGestures(session, callbacks)
+                .leftPanelSwipe(enabled = panelEnabled && !panelOpen, thresholdPx = thresholdPx * 2) {
+                    // Only from the first page, at rest: elsewhere a right swipe pages back as usual.
+                    if (pagerState.currentPage == 0 && pagerState.currentPageOffsetFraction == 0f) panelOpen = true
+                }
+                .pointerInput(onSwipeUp, onSwipeDown) {
                 var total = 0f
                 detectVerticalDragGestures(
                     onDragStart = { total = 0f },
@@ -268,10 +380,29 @@ fun HomeScreen(
         ) {
             AmbientOrbs(Modifier.fillMaxSize())
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)) {
-                if (state.editing) EditBar(session, onAddApps = { showPicker = true }, onDone = onDoneEditing, onSettings = onOpenSettings)
+                if (state.editing) EditBar(
+                    session,
+                    onAddApps = { showPicker = true },
+                    onAddWidgets = { showWidgetPicker = true },
+                    onDone = onDoneEditing,
+                    onSettings = onOpenSettings,
+                    onAddPage = {
+                        onLayoutChange { it.addPage() }
+                        scope.launch {
+                            // The pager follows the layout on the next recomposition; scrolling before that clamps to the last page.
+                            withTimeoutOrNull(2_000) { snapshotFlow { pagerState.pageCount }.first { it > layoutPageCount } }
+                            pagerState.animateScrollToPage(layoutPageCount)
+                        }
+                    },
+                    onRemovePage = if (state.layout.pages.size > 1 && state.layout.pages.getOrNull(pagerState.currentPage)?.placed?.isEmpty() == true) {
+                        { onLayoutChange { l -> (l.removePage(pagerState.currentPage) as? LayoutResult.Ok)?.layout ?: l } }
+                    } else null,
+                )
                 HorizontalPager(pagerState, Modifier.weight(1f).fillMaxWidth()) { page ->
                     val shown = state.layout.pages.getOrNull(page) ?: Page().takeIf { page == layoutPageCount }
-                    shown?.let { PageGrid(it, state.layout.grid, env, pageIndex = page) }
+                    // Read here, so a page change recomposes only the pages, not the whole screen.
+                    val visible = pagerState.settledPage == page && !panelOpen
+                    shown?.let { PageGrid(it, state.layout.grid, env, pageIndex = page, pageVisible = visible) }
                 }
                 if (pageCount > 1) PageDots(pagerState, pageCount, tokens)
                 Dock(state.layout.dock, env)
@@ -280,7 +411,11 @@ fun HomeScreen(
             (openFolderId?.let { state.layout.findItem(it) } as? FolderItem)?.let { folder ->
                 // When its profile locks and every child goes hidden, the sheet must not stay up empty.
                 if (env.visibleChildren(folder).isEmpty()) LaunchedEffect(folder.id) { openFolderId = null }
-                else FolderSheet(folder, env) { openFolderId = null }
+                else FolderSheet(
+                    folder, env,
+                    onMoveOut = { id -> onLayoutChange { (it.takeOutOfFolder(id) as? LayoutResult.Ok)?.layout ?: it } },
+                    onDismiss = { openFolderId = null },
+                )
             }
             menu?.let { target ->
                 val item = state.layout.findItem(target.itemId)
@@ -292,8 +427,19 @@ fun HomeScreen(
                         dragging = session.isDragging, fineByDefault = state.prefs.fineGrid,
                         onLayoutChange = onLayoutChange, onOutcome = ::handle, onClose = { menu = null },
                         onStartEditing = { if (!state.editing) onEmptyLongPress() },
+                        onRename = { renaming = item as? FolderItem; menu = null },
                     )
                 }
+            }
+            renaming?.let { folder ->
+                RenameFolderDialog(
+                    name = folder.name,
+                    onSave = { name ->
+                        onLayoutChange { (it.renameFolder(folder.id, name) as? LayoutResult.Ok)?.layout ?: it }
+                        renaming = null
+                    },
+                    onDismiss = { renaming = null },
+                )
             }
             if (showPicker) {
                 AppPickerSheet(
@@ -310,10 +456,77 @@ fun HomeScreen(
                     onDismiss = { showPicker = false },
                 )
             }
+            if (showWidgetPicker) {
+                val pickable = remember(providers, state.unavailableUsers) { pickableProviders(providers, state.unavailableUsers) }
+                WidgetPickerSheet(
+                    providers = pickable,
+                    profiles = state.profiles,
+                    busy = widgetBusy,
+                    onPickTile = { kind -> showWidgetPicker = false; onAddTile(kind) },
+                    onPickProvider = { entry -> showWidgetPicker = false; onPickProvider(entry) },
+                    onDismiss = { showWidgetPicker = false },
+                    loadPreview = { entry -> providerSource?.preview(entry, previewPx) },
+                )
+            }
+            if (panelOpen) {
+                LeftPanelHost(registry, onClose = { panelOpen = false })
+            }
             DragLayer(session, env, state.layout.grid)
         }
     }
 }
+
+/**
+ * What the left panel shows until it can be arranged (spec 6.4): the System tile, plus Void tiles for the next
+ * event, the next alarm and the battery, which haunt in only when relevant. Tiles, not AppWidgets, so no
+ * AppWidget is ever inflated twice.
+ */
+internal val LEFT_PANEL_ITEMS: List<Item> = listOf(
+    TileItem("panel-system", TileKind.SYSTEM),
+    TileItem("panel-event", TileKind.NEXT_EVENT, visibility = WidgetVisibility.VOID),
+    TileItem("panel-alarm", TileKind.NEXT_ALARM, visibility = WidgetVisibility.VOID),
+    TileItem("panel-battery", TileKind.BATTERY, visibility = WidgetVisibility.VOID),
+)
+
+/** The left panel over home: a near-opaque ground, closed by Back, Home or a swipe to the left. */
+@Composable
+private fun LeftPanelHost(registry: WidgetRegistry, onClose: () -> Unit) {
+    val tokens = LocalTokens.current
+    val thresholdPx = with(LocalDensity.current) { (PAGE_SWIPE_DP * 2).dp.toPx() }
+    Box(
+        Modifier.fillMaxSize().background(tokens.ground.copy(alpha = PANEL_GROUND_ALPHA)).testTag("left-panel")
+            .pointerInput(Unit) {
+                var total = 0f
+                detectHorizontalDragGestures(onDragStart = { total = 0f }, onDragEnd = { if (total <= -thresholdPx) onClose() }) { change, dx ->
+                    total += dx
+                    change.consume()
+                }
+            },
+    ) {
+        LeftPanel(LEFT_PANEL_ITEMS, registry, onClose, Modifier.windowInsetsPadding(WindowInsets.systemBars))
+    }
+}
+
+private const val PANEL_GROUND_ALPHA = 0.92f
+
+/**
+ * Watches (never consumes) every gesture for a mostly horizontal swipe to the right of [thresholdPx], so the pager
+ * and the icons still get their input. [onSwipe] decides whether it opens the panel.
+ */
+private fun Modifier.leftPanelSwipe(enabled: Boolean, thresholdPx: Float, onSwipe: () -> Unit): Modifier =
+    if (!enabled) this else pointerInput(thresholdPx) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var last = down.position
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                last = change.position
+                if (!change.pressed) break
+            }
+            val d = last - down.position
+            if (d.x >= thresholdPx && abs(d.x) > abs(d.y) * 2) onSwipe()
+        }
+    }
 
 /** Shown when the layout file was unreadable (or could not be saved). Stays until dismissed. */
 @Composable
@@ -346,17 +559,20 @@ private fun ItemMenuHost(
     onOutcome: (EditSession.Commit) -> Unit,
     onClose: () -> Unit,
     onStartEditing: () -> Unit,
+    onRename: () -> Unit,
 ) {
     val layout = state.layout
     val ownerKey = when (item) {
         is AppItem -> item.app
         is ShortcutItem -> item.ownerKey(state.apps)
-        is FolderItem -> null
+        // Widgets have no app shortcuts to look up.
+        is FolderItem, is AppWidgetItem, is TileItem, is StackItem -> null
     }
     val title = when (item) {
         is AppItem -> item.customLabel ?: state.apps[item.app]?.label ?: item.app.packageName.substringAfterLast('.')
         is ShortcutItem -> item.label
         is FolderItem -> item.name
+        is AppWidgetItem, is TileItem, is StackItem -> widgetTitle(item, state.apps)
     }
     val shortcuts by produceState(emptyList<AppShortcut>(), item.id) {
         value = ownerKey?.let { withContext(Dispatchers.Default) { launcher.shortcuts(it) } }.orEmpty()
@@ -385,7 +601,82 @@ private fun ItemMenuHost(
         onRemove = { onLayoutChange { it.remove(item.id) }; onClose() },
         onHide = { if (item is AppItem) onLayoutChange { it.setHidden(item.app, true) }; onClose() },
         onSwipeAction = { action -> onLayoutChange { (it.setSwipeUp(item.id, action) as? LayoutResult.Ok)?.layout ?: it } },
+        onVisibility = { v ->
+            onLayoutChange { (it.setWidgetVisibility(item.id, v) as? LayoutResult.Ok)?.layout ?: it }
+            onClose()
+        },
+        onUnstack = {
+            // Takes out the member the stack is showing, decided on the layout current when the edit runs.
+            onLayoutChange { l ->
+                val stack = l.findItem(item.id) as? StackItem
+                val member = stack?.members?.getOrNull(stack.shownIndex.coerceIn(0, stack.members.size - 1))
+                if (member == null) l else (l.unstack(item.id, member.id) as? LayoutResult.Ok)?.layout ?: l
+            }
+            onClose()
+        },
         onDismiss = onClose,
+        onRename = onRename,
+    )
+}
+
+/**
+ * Asks for a folder's new name on a glass panel: a text field prefilled with [name], and Save / Cancel rows,
+ * each at least 48 dp. The scrim dismisses on a tap outside.
+ */
+@Composable
+fun RenameFolderDialog(name: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    val tokens = LocalTokens.current
+    val alpha = rememberSheetAlpha()
+    var text by remember(name) { mutableStateOf(name) }
+    BackHandler { onDismiss() }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.Center,
+    ) {
+        GlassSurface(
+            Modifier.padding(24.dp).fillMaxWidth().testTag("rename-folder-dialog")
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+            alpha = alpha,
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Text(
+                    "Rename folder", Modifier.semantics { heading() },
+                    color = tokens.text, fontFamily = GhostdeckFonts.display, fontWeight = FontWeight.SemiBold, fontSize = 20.sp,
+                )
+                BasicTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp).testTag("rename-folder-field"),
+                    textStyle = TextStyle(color = tokens.text, fontFamily = GhostdeckFonts.ui, fontSize = 16.sp),
+                    singleLine = true,
+                    cursorBrush = SolidColor(tokens.accent),
+                    decorationBox = { inner ->
+                        Box(
+                            Modifier.fillMaxWidth().heightIn(min = MIN_TOUCH).background(tokens.ground.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (text.isEmpty()) Text("Folder name", color = tokens.muted, fontFamily = GhostdeckFonts.ui, fontSize = 16.sp)
+                            inner()
+                        }
+                    },
+                )
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+                    DialogRow("Cancel", "rename-folder-cancel", tokens.muted, onDismiss)
+                    DialogRow("Save", "rename-folder-save", tokens.accent) { onSave(text) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DialogRow(label: String, tag: String, color: Color, onClick: () -> Unit) {
+    Text(
+        label,
+        Modifier.heightIn(min = MIN_TOUCH).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
+        color = color, fontFamily = GhostdeckFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
     )
 }
 

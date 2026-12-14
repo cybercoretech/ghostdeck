@@ -19,8 +19,9 @@ val Cell.isWholeAligned: Boolean
 @Serializable
 data class Placed(val item: Item, val cell: Cell)
 
+/** One home page. [addedByUser] marks a page the user created on purpose, so it survives empty-page cleanup. */
 @Serializable
-data class Page(val placed: List<Placed> = emptyList())
+data class Page(val placed: List<Placed> = emptyList(), val addedByUser: Boolean = false)
 
 @Serializable
 data class GridSize(val cols: Int = 5, val rows: Int = 6) {

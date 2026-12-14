@@ -1,9 +1,13 @@
 package net.cybercoretech.ghostdeck
 
+import android.Manifest
 import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.util.Log
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -17,6 +21,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,19 +37,34 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import net.cybercoretech.ghostdeck.badges.BadgeListenerService
 import net.cybercoretech.ghostdeck.edit.setHidden
 import net.cybercoretech.ghostdeck.home.HomeScreen
+import net.cybercoretech.ghostdeck.model.ItemIds
+import net.cybercoretech.ghostdeck.widgets.host.WidgetBindCoordinator
+import net.cybercoretech.ghostdeck.widgets.host.WidgetProviders
+import net.cybercoretech.ghostdeck.widgets.placeTile
+import net.cybercoretech.ghostdeck.model.AppItem
+import net.cybercoretech.ghostdeck.model.AppKey
+import net.cybercoretech.ghostdeck.model.FolderItem
+import net.cybercoretech.ghostdeck.model.Item
+import net.cybercoretech.ghostdeck.model.Layout
+import net.cybercoretech.ghostdeck.model.Purpose
 import net.cybercoretech.ghostdeck.home.HomeViewModel
 import net.cybercoretech.ghostdeck.onboarding.OnboardingScreen
 import net.cybercoretech.ghostdeck.platform.HomeRole
@@ -54,13 +74,32 @@ import net.cybercoretech.ghostdeck.platform.expandNotificationShade
 import net.cybercoretech.ghostdeck.settings.HomeSettingsHost
 import net.cybercoretech.ghostdeck.settings.LabsUnlock
 import net.cybercoretech.ghostdeck.settings.SettingsScreen
+import net.cybercoretech.ghostdeck.settings.WallpaperDialog
+import net.cybercoretech.ghostdeck.settings.decodeWallpaperPreview
+import net.cybercoretech.ghostdeck.settings.setWallpaper
 import androidx.compose.ui.semantics.semantics
 import net.cybercoretech.ghostdeck.settings.diagnosticsText
+import net.cybercoretech.ghostdeck.ui.theme.GhostdeckTheme
 import net.cybercoretech.ghostdeck.ui.theme.LocalMotionProbe
 import net.cybercoretech.ghostdeck.ui.theme.LocalMotionPolicy
 import net.cybercoretech.ghostdeck.ui.theme.rememberMotionPolicy
 import net.cybercoretech.ghostdeck.ui.theme.rememberThemePack
 import net.cybercoretech.ghostdeck.ui.theme.tokensFor
+
+/** Per-app purpose overrides stored on home items, for Spectral tints. */
+internal fun Layout.purposeOverrides(): Map<AppKey, Purpose> {
+    val out = HashMap<AppKey, Purpose>()
+    fun visit(item: Item?) {
+        when (item) {
+            is AppItem -> item.purposeOverride?.let { out[item.app] = it }
+            is FolderItem -> item.children.forEach(::visit)
+            else -> Unit
+        }
+    }
+    pages.forEach { p -> p.placed.forEach { visit(it.item) } }
+    dock.items.forEach(::visit)
+    return out
+}
 
 /** Shown until the config has been read: the pack's ground colour, so nothing flashes. */
 @androidx.compose.runtime.Composable
@@ -75,6 +114,10 @@ internal fun LoadingBox(ground: androidx.compose.ui.graphics.Color) {
 internal val LoadingGroundKey = androidx.compose.ui.semantics.SemanticsPropertyKey<androidx.compose.ui.graphics.Color>("LoadingGround")
 private var androidx.compose.ui.semantics.SemanticsPropertyReceiver.loadingGround by LoadingGroundKey
 
+private const val REQUEST_CONFIGURE_WIDGET = 0x57AD
+private const val STATE_BIND_ID = "widget_bind_id"
+private const val STATE_BIND_SPAN = "widget_bind_span"
+
 class MainActivity : ComponentActivity() {
     private val _homePresses = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
@@ -87,7 +130,14 @@ class MainActivity : ComponentActivity() {
         object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                HomeViewModel(container.store, container.catalog, container.defaults, container.io) as T
+                HomeViewModel(
+                    container.store, container.catalog, container.defaults, container.io,
+                    widgetHost = container.widgetHost,
+                    inFlightWidgets = { setOfNotNull(container.bindFlow.inFlightId) },
+                    logOrphans = if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                        { ids -> Log.d("Ghostdeck", "widget host orphans (deleting): $ids") }
+                    } else null,
+                ) as T
         }
     }
 
@@ -139,6 +189,51 @@ class MainActivity : ComponentActivity() {
     // Onboarding ends whether or not the user accepted the role: they were asked, and Settings is not the place to nag.
     private val roleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { finishOnboarding() }
 
+    /**
+     * READ_CALENDAR is asked for in exactly two places: right after the user adds a Next event tile, and when they tap
+     * that tile's "Allow calendar" button. Never at startup. A refusal is final until they tap the button again.
+     */
+    private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { calendarVersion++ }
+
+    private fun calendarGranted() = checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestCalendar() {
+        if (calendarGranted()) return
+        runCatching { calendarPermission.launch(Manifest.permission.READ_CALENDAR) }
+    }
+
+    /** Bumped when the calendar answer comes back, so the home tree (and the Next event tile) reads the grant again. */
+    private var calendarVersion by mutableIntStateOf(0)
+
+    private val widgetBindPermission: androidx.activity.result.ActivityResultLauncher<Intent> = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        bindCoordinator.onBindResult(result.resultCode == RESULT_OK)
+    }
+
+    /** One bind at a time. The flow lives in the container, so it survives this activity being recreated. */
+    private val bindCoordinator: WidgetBindCoordinator by lazy {
+        WidgetBindCoordinator(
+            flow = container.bindFlow,
+            launchBind = { widgetBindPermission.launch(it) },
+            launchConfigure = { id -> container.widgetHost.host.startAppWidgetConfigureActivityForResult(this, id, 0, REQUEST_CONFIGURE_WIDGET, null) },
+            addWidget = { item, sx, sy, done -> viewModel.addWidget(item, sx, sy, onPlaced = viewModel::goToPage, onCommitted = done) },
+            onFailed = { Toast.makeText(this, it, Toast.LENGTH_SHORT).show() },
+        )
+    }
+
+    // A widget's configure screen can only be started by the host, with a request code, so its result comes here.
+    @Deprecated("Needed for AppWidgetHost.startAppWidgetConfigureActivityForResult")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQUEST_CONFIGURE_WIDGET) bindCoordinator.onConfigureResult(resultCode == RESULT_OK)
+        else @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // The in-flight id and its span ride along. After process death the flow is gone and the host id is deleted as an orphan.
+        container.bindFlow.inFlightId?.let { outState.putInt(STATE_BIND_ID, it) }
+        outState.putIntArray(STATE_BIND_SPAN, intArrayOf(bindCoordinator.pendingSpan.first, bindCoordinator.pendingSpan.second))
+    }
+
     private val diagnosticsExport = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) writeDiagnostics(uri)
     }
@@ -173,6 +268,17 @@ class MainActivity : ComponentActivity() {
         Settings.Secure.getString(contentResolver, "enabled_notification_listeners").orEmpty()
             .split(':').any { ComponentName.unflattenFromString(it)?.packageName == packageName }
 
+    // AppWidgets get updates only while home is started (spec 9.0.2).
+    override fun onStart() {
+        super.onStart()
+        runCatching { container.widgetHost.start() }
+    }
+
+    override fun onStop() {
+        runCatching { container.widgetHost.stop() }
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         notificationAccess = hasNotificationAccess()
@@ -199,6 +305,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Widget edits (quick notes, stack position, Remove on an unavailable widget) are transforms on the current layout.
+        container.layoutSink = viewModel::updateLayout
+        container.calendarRequest = ::requestCalendar
+        savedInstanceState?.getIntArray(STATE_BIND_SPAN)?.takeIf { it.size == 2 }?.let { bindCoordinator.restore(it[0] to it[1]) }
+        // An id that was in flight when the process died: the host still holds it and the orphan cleanup deletes it.
+        savedInstanceState?.takeIf { it.containsKey(STATE_BIND_ID) && container.bindFlow.inFlightId == null }
+            ?.let { Log.d("Ghostdeck", "widget bind lost to process death (id ${it.getInt(STATE_BIND_ID)}); left to orphan cleanup") }
         applyBarStyle(darkIcons = false)
         // Colour hints need no permission (unlike reading wallpaper pixels).
         wallpaperManager()?.let { wm ->
@@ -216,8 +329,12 @@ class MainActivity : ComponentActivity() {
             val themes = container.themes
             val pack = rememberThemePack(themes, state.prefs.themePack, systemColorsVersion)
             val tokens = remember(pack) { tokensFor(pack) }
+            val overrides = remember(state.layout) { state.layout.purposeOverrides() }
             SideEffect {
                 container.iconPack = state.prefs.iconPack
+                container.iconStyle = state.prefs.iconStyle
+                container.themePack = pack
+                container.purposeOverrides = overrides
                 container.accentArgb = tokens.accent.toArgb()
             }
             LaunchedEffect(state.prefs.labsUnlocked) { labsUnlock.syncUnlocked(state.prefs.labsUnlocked) }
@@ -234,8 +351,9 @@ class MainActivity : ComponentActivity() {
                 )
                 else -> {
                     HomeSettingsHost(showSettings = settingsOpen, home = {
-                    // Re-create the home tree when the pack changes so every icon is re-requested.
-                    key(state.prefs.iconPack) {
+                    // Re-create the home tree when the icon source changes so every icon is re-requested.
+                    // The theme pack too: Spectral tints follow it.
+                    key(state.prefs.iconPack, state.prefs.iconStyle, state.prefs.themePack, calendarVersion) {
                         HomeScreen(
                             state = state,
                             pack = pack,
@@ -250,29 +368,79 @@ class MainActivity : ComponentActivity() {
                             onOpenSettings = { settingsOpen = true },
                             onSwipeUp = {}, // Command Bar arrives in a later milestone
                             onSwipeDown = { expandNotificationShade(this) },
+                            widgets = container.widgets,
+                            widgetProviders = { w, h -> WidgetProviders(this, w, h) },
+                            onAddTile = { kind ->
+                                placeTile(
+                                    kind, state.layout.grid, newId = { ItemIds.new() },
+                                    addWidget = { item, sx, sy, done -> viewModel.addWidget(item, sx, sy, onPlaced = viewModel::goToPage, onCommitted = done) },
+                                    calendarGranted = ::calendarGranted, requestCalendar = ::requestCalendar,
+                                )
+                            },
+                            onPickProvider = bindCoordinator::start,
+                            widgetBusy = bindCoordinator.busy,
                         )
                     }
                     }, settings = {
                         val iconPacks = remember { container.iconPacks.installed() }
-                        SettingsScreen(
-                            pack = pack,
-                            themes = themes.available(),
-                            iconPacks = iconPacks,
-                            prefs = state.prefs,
-                            layout = state.layout,
-                            apps = state.apps,
-                            versionName = remember { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() },
-                            notificationAccessGranted = notificationAccess,
-                            labsUnlock = labsUnlock,
-                            onPrefs = viewModel::updatePrefs,
-                            onGrid = { f -> viewModel.resizeGrid(f) },
-                            onDockSlots = { f -> viewModel.resizeDock(f) },
-                            onUnhide = { k -> viewModel.updateLayout { it.setHidden(k, false) } },
-                            onOpenNotificationAccess = ::openNotificationAccess,
-                            onLabsUnlocked = ::unlockLabs,
-                            onExportDiagnostics = { diagnosticsExport.launch("ghostdeck-diagnostics.txt") },
-                            onClose = ::closeSettings,
-                        )
+                        // The picked image stays local: the document picker hands over a URI and nothing is uploaded.
+                        var wallpaperUri by remember { mutableStateOf<Uri?>(null) }
+                        var wallpaperPreview by remember { mutableStateOf<ImageBitmap?>(null) }
+                        var wallpaperDialog by remember { mutableStateOf(false) }
+                        val scope = rememberCoroutineScope()
+                        val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                            if (uri != null) {
+                                wallpaperUri = uri
+                                wallpaperPreview = null
+                                wallpaperDialog = true
+                                // Decoded off the main thread, sampled down: a huge photo never blocks or exhausts memory.
+                                scope.launch {
+                                    val decoded = withContext(Dispatchers.IO) { decodeWallpaperPreview(this@MainActivity, uri) }
+                                    // A newer pick may have replaced this one while the decode ran: never show its preview.
+                                    if (wallpaperUri == uri) wallpaperPreview = decoded
+                                }
+                            }
+                        }
+                        Box(Modifier.fillMaxSize()) {
+                            SettingsScreen(
+                                pack = pack,
+                                themes = themes.available(),
+                                iconPacks = iconPacks,
+                                prefs = state.prefs,
+                                layout = state.layout,
+                                apps = state.apps,
+                                versionName = remember { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() },
+                                notificationAccessGranted = notificationAccess,
+                                labsUnlock = labsUnlock,
+                                onPrefs = viewModel::updatePrefs,
+                                onGrid = { f -> viewModel.resizeGrid(f) },
+                                onDockSlots = { f -> viewModel.resizeDock(f) },
+                                onUnhide = { k -> viewModel.updateLayout { it.setHidden(k, false) } },
+                                onOpenNotificationAccess = ::openNotificationAccess,
+                                onWallpaper = { wallpaperPicker.launch(arrayOf("image/*")) },
+                                onLabsUnlocked = ::unlockLabs,
+                                onExportDiagnostics = { diagnosticsExport.launch("ghostdeck-diagnostics.txt") },
+                                onClose = ::closeSettings,
+                            )
+                            // Its own theme: the dialog is a sibling of SettingsScreen, outside its theme scope.
+                            if (wallpaperDialog) GhostdeckTheme(pack) {
+                                WallpaperDialog(
+                                    preview = wallpaperPreview,
+                                    onSet = { flags ->
+                                        wallpaperDialog = false
+                                        wallpaperUri?.let { uri ->
+                                            // Writing on IO; the toast reports success, a partial result, or the error.
+                                            scope.launch {
+                                                val result = withContext(Dispatchers.IO) { setWallpaper(this@MainActivity, uri, flags) }
+                                                val message = result.fold(onSuccess = { "Wallpaper set" }, onFailure = { it.message ?: "Couldn't set wallpaper" })
+                                                Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    },
+                                    onDismiss = { wallpaperDialog = false },
+                                )
+                            }
+                        }
                     })
                 }
             } }

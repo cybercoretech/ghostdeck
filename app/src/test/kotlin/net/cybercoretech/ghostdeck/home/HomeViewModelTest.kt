@@ -26,6 +26,13 @@ import net.cybercoretech.ghostdeck.model.Placed
 import net.cybercoretech.ghostdeck.model.allAppKeys
 import net.cybercoretech.ghostdeck.model.cell
 import net.cybercoretech.ghostdeck.platform.DefaultAppsResolver
+import net.cybercoretech.ghostdeck.model.AppWidgetItem
+import net.cybercoretech.ghostdeck.model.StackItem
+import net.cybercoretech.ghostdeck.model.TileItem
+import net.cybercoretech.ghostdeck.model.TileKind
+import net.cybercoretech.ghostdeck.model.remove
+import net.cybercoretech.ghostdeck.model.findItem
+import net.cybercoretech.ghostdeck.testutil.FakeHostOps
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -231,5 +238,79 @@ class HomeViewModelTest {
         val vm = vm()
         badgeFlow.value = mapOf("com.phone/0" to 2)
         assertTrue(vm.state.value.badges.isEmpty())
+    }
+
+    // ---- M2 widgets -------------------------------------------------------
+
+    private fun aw(id: String, wid: Int) = AppWidgetItem(id, wid, "com.w/.W", 0L)
+
+    @Test fun removingWidgetDeletesHostId() {
+        val host = FakeHostOps(mutableSetOf(5, 6))
+        val stack = StackItem("s", listOf(aw("m1", 6), TileItem("m2", TileKind.CLOCK)))
+        seed(Layout(pages = listOf(Page(listOf(Placed(aw("w", 5), cell(0, 0, 2, 2)), Placed(stack, cell(2, 0, 2, 2)))))))
+        val vm = HomeViewModel(store, catalog, DefaultAppsResolver { emptyList() }, dispatcher, badgeFlow, widgetHost = host)
+        vm.updateLayout { it.remove("w") }
+        assertEquals(listOf(5), host.deleted)
+        vm.updateLayout { it.remove("s") }
+        assertEquals("stack members' ids go too", listOf(5, 6), host.deleted)
+        vm.updateLayout { it }
+        assertEquals("moves and no-ops delete nothing", listOf(5, 6), host.deleted)
+    }
+
+    @Test fun orphanWidgetIdsDeletedOnStart() {
+        val host = FakeHostOps(mutableSetOf(5, 9, 11, 12))
+        val home = Layout(pages = listOf(Page(listOf(Placed(aw("w", 5), cell(0, 0, 2, 2))))))
+        val work = Layout(pages = listOf(Page(listOf(Placed(aw("x", 9), cell(0, 0, 2, 2))))))
+        store.save(GhostdeckConfig(decks = listOf(Deck("home", "Home", "h", layout = home), Deck("work", "Work", "w", layout = work)), activeDeckId = "home"))
+        val logged = mutableListOf<List<Int>>()
+        HomeViewModel(
+            store, catalog, DefaultAppsResolver { emptyList() }, dispatcher, badgeFlow,
+            widgetHost = host, inFlightWidgets = { setOf(11) }, logOrphans = { logged += it },
+        )
+        assertEquals("ids on every deck and the in-flight bind are kept", listOf(12), host.deleted)
+        assertEquals("the dry run is logged once, before deleting", listOf(listOf(12)), logged)
+    }
+
+    @Test fun orphansNotDeletedWhenConfigUnreadable() {
+        val host = FakeHostOps(mutableSetOf(5))
+        store.file.apply { parentFile!!.mkdirs(); mkdir() }
+        HomeViewModel(store, catalog, DefaultAppsResolver { emptyList() }, dispatcher, badgeFlow, widgetHost = host)
+        assertTrue("defaults in memory are not the real layout", host.deleted.isEmpty())
+    }
+
+    @Test fun addedWidgetIsSavedBeforeTheCallback() {
+        seed(Layout())
+        val vm = vm(emptyList())
+        var savedWhenCalled: Boolean? = null
+        vm.addWidget(aw("new", 21), spanX = 4, spanY = 2) { ok ->
+            savedWhenCalled = ok && saved().findItem("new") != null
+        }
+        assertEquals("the bind flow may be told placed(id) only after the save", true, savedWhenCalled)
+        assertEquals(cell(0, 0, 2, 1), saved().pages[0].placed.single().cell)
+    }
+
+    @Test fun addWidgetReportsThePageItLandedOn() {
+        // Page 0 is full for a 5x6 grid when a 10x12 widget sits on it.
+        seed(Layout(pages = listOf(net.cybercoretech.ghostdeck.model.Page(listOf(
+            net.cybercoretech.ghostdeck.model.Placed(aw("big", 20), cell(0, 0, 5, 6)),
+        )))))
+        val vm = vm(emptyList())
+        var page = -1
+        vm.addWidget(aw("new", 21), spanX = 4, spanY = 2, onCommitted = {}, onPlaced = { page = it })
+        assertEquals(1, page)
+    }
+
+    @Test fun m1ConfigWithPackMigratesToPackStyle() {
+        store.save(GhostdeckConfig(
+            decks = listOf(Deck("home", "Home", "home", layout = Layout())), activeDeckId = "home",
+            prefs = net.cybercoretech.ghostdeck.model.Prefs(iconPack = "com.pack"),
+        ))
+        val vm = vm()
+        assertEquals("pack", vm.state.value.prefs.iconStyle)
+        assertEquals("pack", (store.load() as LoadResult.Loaded).config.prefs.iconStyle)
+
+        // Once migrated, a later choice of "system" with the pack still set is kept.
+        vm.updatePrefs { it.copy(iconStyle = "system") }
+        assertEquals("system", vm().state.value.prefs.iconStyle)
     }
 }

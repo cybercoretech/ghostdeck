@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tile_alarm_label">Next alarm</string>
+    <string name="tile_alarm_none">No alarm set</string>
+    <string name="tile_battery_label">Battery</string>
+    <string name="tile_battery_charging">Charging</string>
+    <string name="tile_battery_charging_full">Charging, full in %1$s</string>
+    <string name="tile_battery_not_charging">Not charging</string>
+    <string name="tile_note_hint">Tap to write a note</string>
+    <string name="tile_event_label">Next event</string>
+    <string name="tile_event_none">Nothing in the next 24 hours</string>
+    <string name="tile_event_all_day">All day</string>
+    <string name="tile_event_grant_text">Calendar access is off, so this tile can\'t show your events.</string>
+    <string name="tile_event_grant_button">Allow calendar</string>
+    <string name="tile_system_label">System</string>
+    <string name="tile_system_battery">Battery</string>
+    <string name="tile_system_storage">Storage</string>
+    <string name="tile_system_storage_value">%1$s used, %2$s free</string>
+    <string name="tile_system_ram">RAM in use</string>
+    <string name="tile_system_ram_value">%1$s of %2$s</string>
+    <string name="tile_system_uptime">Uptime</string>
+    <string name="tile_system_network">Network</string>
+    <string name="tile_network_wifi">Wi-Fi</string>
+    <string name="tile_network_cellular">Mobile data</string>
+    <string name="tile_network_none">Offline</string>
+    <string name="tile_note_label">Quick note</string>
+    <string name="tile_desc_clock">%1$s, %2$s</string>
+    <string name="tile_desc_alarm">Next alarm %1$s</string>
+    <string name="tile_desc_battery">Battery %1$s percent, %2$s</string>
+    <string name="tile_desc_event">Next event %1$s, %2$s</string>
+    <string name="tile_desc_system">System. Battery %1$s percent, %2$s. Storage %3$s used, %4$s free. RAM %5$s of %6$s in use. Uptime %7$s. Network %8$s.</string>
+</resources>

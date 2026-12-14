@@ -7,16 +7,20 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
@@ -24,6 +28,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.test.core.app.ApplicationProvider
@@ -33,6 +38,7 @@ import net.cybercoretech.ghostdeck.catalog.AppEntry
 import net.cybercoretech.ghostdeck.catalog.ProfileKind
 import net.cybercoretech.ghostdeck.model.AppItem
 import net.cybercoretech.ghostdeck.model.AppKey
+import net.cybercoretech.ghostdeck.model.BadgeStyle
 import net.cybercoretech.ghostdeck.model.Cell
 import net.cybercoretech.ghostdeck.model.Dock
 import net.cybercoretech.ghostdeck.model.FolderItem
@@ -45,6 +51,27 @@ import net.cybercoretech.ghostdeck.model.Prefs
 import net.cybercoretech.ghostdeck.model.cell
 import net.cybercoretech.ghostdeck.testutil.RobolectricMotion
 import net.cybercoretech.ghostdeck.ui.theme.ThemeRepository
+import androidx.compose.ui.test.performTextReplacement
+import kotlinx.coroutines.flow.MutableStateFlow
+import net.cybercoretech.ghostdeck.model.AppWidgetItem
+import net.cybercoretech.ghostdeck.model.LayoutResult
+import net.cybercoretech.ghostdeck.model.Purpose
+import net.cybercoretech.ghostdeck.model.TileItem
+import net.cybercoretech.ghostdeck.model.TileKind
+import net.cybercoretech.ghostdeck.model.WidgetVisibility
+import net.cybercoretech.ghostdeck.model.findItem
+import net.cybercoretech.ghostdeck.model.place
+import net.cybercoretech.ghostdeck.testutil.FakeTileSources
+import net.cybercoretech.ghostdeck.testutil.FakeWidgetSource
+import net.cybercoretech.ghostdeck.testutil.TestSignals
+import net.cybercoretech.ghostdeck.widgets.Relevance
+import net.cybercoretech.ghostdeck.widgets.RelevanceSource
+import net.cybercoretech.ghostdeck.widgets.WidgetRegistry
+import net.cybercoretech.ghostdeck.widgets.StackRenderer
+import net.cybercoretech.ghostdeck.model.StackItem
+import net.cybercoretech.ghostdeck.widgets.buildWidgetRegistry
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -75,19 +102,24 @@ class HomeScreenTest {
         prefs: Prefs = Prefs(),
         badges: Map<String, Int> = emptyMap(),
         profiles: Map<Long, ProfileKind> = (apps.keys.map { it.userSerial } + unavailable).associateWith { ProfileKind.PERSONAL },
+        onLayoutChange: ((Layout) -> Layout) -> Unit = {},
+        fontScale: Float = 1f,
     ) {
         val pack = ThemeRepository(ctx).load(prefs.themePack)
         rule.setContent {
-            HomeScreen(
-                state = HomeUiState(layout, apps, unavailable, badges = badges, prefs = prefs, profiles = profiles),
-                pack = pack,
-                launcher = launcher,
-                icons = FakeIcons(),
-                homePresses = emptyFlow(),
-                onPageChanged = {},
-                onSwipeUp = { swipedUp++ },
-                onSwipeDown = { swipedDown++ },
-            )
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                HomeScreen(
+                    state = HomeUiState(layout, apps, unavailable, badges = badges, prefs = prefs, profiles = profiles),
+                    pack = pack,
+                    launcher = launcher,
+                    icons = FakeIcons(),
+                    homePresses = emptyFlow(),
+                    onPageChanged = {},
+                    onSwipeUp = { swipedUp++ },
+                    onSwipeDown = { swipedDown++ },
+                    onLayoutChange = onLayoutChange,
+                )
+            }
         }
     }
 
@@ -167,6 +199,42 @@ class HomeScreenTest {
         assertEquals(listOf(b), launcher.launched)
     }
 
+    @Test fun folderChildLongPressOpensTheChildMenuNotTheHomeMenu() {
+        val a = key("alpha"); val b = key("beta"); val h = key("home")
+        val folder = FolderItem("f", "Stuff", listOf(AppItem("a", a), AppItem("b", b)))
+        // A home tile sits under the centred sheet: if the root gesture handled the press it would resolve an item.
+        val layout = page(Placed(folder, cell(0, 0)), Placed(AppItem("h", h), cell(2, 3)))
+        show(layout, apps(a, b, h))
+        rule.onNodeWithText("Stuff").performClick()
+        rule.onNodeWithTag("item-a").performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(800)
+        rule.onNodeWithTag("item-a").performTouchInput { up() }
+        rule.onAllNodesWithTag("item-menu").assertCountEquals(0)
+        rule.onNodeWithTag("folder-child-menu").assertIsDisplayed()
+        rule.onNodeWithTag("folder-move-out-a").assertIsDisplayed()
+    }
+
+    @Test fun folderSheetMovesAChildOut() {
+        val a = key("alpha"); val b = key("beta")
+        val folder = FolderItem("f", "Stuff", listOf(AppItem("a", a), AppItem("b", b)))
+        val layout = page(Placed(folder, cell(0, 0)))
+        val changes = mutableListOf<(Layout) -> Layout>()
+        show(layout, apps(a, b), onLayoutChange = { changes += it })
+        rule.onNodeWithText("Stuff").performClick()
+        // Down / advance / up in separate injections: each performTouchInput flushes its events, so the
+        // clock moves between them and the long press opens the child menu.
+        rule.onNodeWithTag("item-a").performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(800)
+        rule.onNodeWithTag("item-a").performTouchInput { up() }
+        // Activated through its click semantics: a touch click right after a long press is not dispatched by the harness.
+        rule.onNodeWithTag("folder-move-out-a").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals("one layout transform", 1, changes.size)
+        val after = changes.fold(layout) { l, f -> f(l) }
+        assertEquals(listOf("b"), (after.findItem("f") as FolderItem).children.map { it.id })
+        assertTrue("alpha is placed on the page", after.pages.any { p -> p.placed.any { it.item.id == "a" } })
+        rule.onNodeWithTag("folder-sheet").assertIsDisplayed()
+    }
+
     @Test fun halfOffsetItemRendersBetweenCells() {
         val a = key("alpha"); val b = key("beta")
         show(page(Placed(AppItem("a", a), cell(0, 0)), Placed(AppItem("b", b), Cell(1, 0))), apps(a, b))
@@ -235,24 +303,78 @@ class HomeScreenTest {
 
     @Test fun dotShownWhenCountPositive() {
         val a = key("a")
-        show(Layout(pages = listOf(Page(listOf(Placed(AppItem("ia", a), cell(2, 3)))))), apps(a), badges = mapOf("com.a/0" to 3))
+        show(Layout(pages = listOf(Page(listOf(Placed(AppItem("ia", a), cell(2, 3)))))), apps(a), prefs = Prefs(badgeStyle = BadgeStyle.DOT), badges = mapOf("com.a/0" to 3))
         rule.onNodeWithTag("badge-ia", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test fun noDotWithoutCount() {
         val a = key("a")
-        show(Layout(pages = listOf(Page(listOf(Placed(AppItem("ia", a), cell(2, 3)))))), apps(a), badges = mapOf("com.a/10" to 3))
+        show(Layout(pages = listOf(Page(listOf(Placed(AppItem("ia", a), cell(2, 3)))))), apps(a), prefs = Prefs(badgeStyle = BadgeStyle.DOT), badges = mapOf("com.a/10" to 3))
         rule.onAllNodesWithTag("badge-ia", useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test fun badgedIconAnnouncesNotifications() {
         val a = key("a"); val b = key("b")
         val layout = Layout(pages = listOf(Page(listOf(Placed(AppItem("ia", a), cell(0, 0)), Placed(AppItem("ib", b), cell(1, 0))))))
-        show(layout, apps(a, b), badges = mapOf("com.a/0" to 3))
+        show(layout, apps(a, b), prefs = Prefs(badgeStyle = BadgeStyle.DOT), badges = mapOf("com.a/0" to 3))
         rule.onNodeWithContentDescription("A, has notifications").assertIsDisplayed()
         // An icon without a badge keeps announcing just its label.
         rule.onAllNodesWithContentDescription("B, has notifications").assertCountEquals(0)
         rule.onNodeWithText("B").assertIsDisplayed()
+    }
+
+    @Test fun numericBadgeShowsTheCount() {
+        val a = key("a")
+        show(page(Placed(AppItem("ia", a), cell(2, 3))), apps(a), prefs = Prefs(badgeStyle = BadgeStyle.NUMERIC), badges = mapOf("com.a/0" to 3))
+        rule.onNodeWithTag("badge-ia", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("badge-count-ia", useUnmergedTree = true).assertTextEquals("3")
+        rule.onNodeWithContentDescription("A, 3 notifications").assertIsDisplayed()
+    }
+
+    @Test fun numericBadgeCapsAt99Plus() {
+        val a = key("a")
+        show(page(Placed(AppItem("ia", a), cell(2, 3))), apps(a), prefs = Prefs(badgeStyle = BadgeStyle.NUMERIC), badges = mapOf("com.a/0" to 150))
+        rule.onNodeWithTag("badge-count-ia", useUnmergedTree = true).assertTextEquals("99+")
+    }
+
+    @Test fun dotStyleDrawsNoNumber() {
+        val a = key("a")
+        show(page(Placed(AppItem("ia", a), cell(2, 3))), apps(a), prefs = Prefs(badgeStyle = BadgeStyle.DOT), badges = mapOf("com.a/0" to 3))
+        rule.onNodeWithTag("badge-ia", useUnmergedTree = true).assertIsDisplayed()
+        rule.onAllNodesWithTag("badge-count-ia", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test fun noBadgeWhenStyleIsOff() {
+        val a = key("a")
+        show(page(Placed(AppItem("ia", a), cell(2, 3))), apps(a), prefs = Prefs(badgeStyle = BadgeStyle.OFF), badges = mapOf("com.a/0" to 3))
+        rule.onAllNodesWithTag("badge-ia", useUnmergedTree = true).assertCountEquals(0)
+        rule.onAllNodesWithTag("badge-count-ia", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test fun folderBadgeSumsItsVisibleChildren() {
+        val a = key("alpha"); val b = key("beta"); val v = key("vault", user = 11)
+        val folder = FolderItem("f", "Stuff", listOf(AppItem("fa", a), AppItem("fb", b), AppItem("fv", v)))
+        val entries = apps(a, b) + (v to AppEntry(v, "Vault", ProfileKind.PRIVATE))
+        show(
+            page(Placed(folder, cell(0, 0))), entries, unavailable = setOf(11L), prefs = Prefs(badgeStyle = BadgeStyle.NUMERIC),
+            badges = mapOf("com.alpha/0" to 2, "com.beta/0" to 4, "com.vault/11" to 7),
+            profiles = mapOf(0L to ProfileKind.PERSONAL, 11L to ProfileKind.PRIVATE),
+        )
+        // The private child is locked away, so its 7 never reach the folder's pill.
+        rule.onNodeWithTag("badge-count-f", useUnmergedTree = true).assertTextEquals("6")
+    }
+
+    @Test fun numericBadgeFitsAtDoubleFontScale() {
+        val a = key("a")
+        show(
+            page(Placed(AppItem("ia", a), cell(2, 3))), apps(a),
+            prefs = Prefs(badgeStyle = BadgeStyle.NUMERIC), badges = mapOf("com.a/0" to 123), fontScale = 2f,
+        )
+        val tile = rule.onNodeWithTag("item-ia").getBoundsInRoot()
+        val pill = rule.onNodeWithTag("badge-ia", useUnmergedTree = true).getBoundsInRoot()
+        val text = rule.onNodeWithTag("badge-count-ia", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue("pill $pill stays inside $tile", pill.left >= tile.left && pill.top >= tile.top && pill.right <= tile.right && pill.bottom <= tile.bottom)
+        assertTrue("text $text stays inside $pill", text.left >= pill.left && text.top >= pill.top && text.right <= pill.right && text.bottom <= pill.bottom)
     }
 
     private fun showWithHomePresses(initial: HomeUiState, presses: MutableSharedFlow<Unit>, pages: MutableList<Int>, onDone: () -> Unit): (HomeUiState) -> Unit {
@@ -465,7 +587,7 @@ class HomeScreenTest {
     @Test fun folderShowsDotWhenAnyVisibleChildHasNotifications() {
         val a = key("alpha"); val b = key("beta")
         val folder = FolderItem("f", "Stuff", listOf(AppItem("fa", a), AppItem("fb", b)))
-        show(page(Placed(folder, cell(0, 0))), apps(a, b), badges = mapOf("com.beta/0" to 2))
+        show(page(Placed(folder, cell(0, 0))), apps(a, b), prefs = Prefs(badgeStyle = BadgeStyle.DOT), badges = mapOf("com.beta/0" to 2))
         rule.onNodeWithTag("badge-f", useUnmergedTree = true).assertIsDisplayed()
     }
 
@@ -475,6 +597,7 @@ class HomeScreenTest {
         val entries = apps(a) + (v to AppEntry(v, "Vault", ProfileKind.PRIVATE))
         show(
             page(Placed(folder, cell(0, 0))), entries, unavailable = setOf(11L),
+            prefs = Prefs(badgeStyle = BadgeStyle.DOT),
             badges = mapOf("com.vault/11" to 4), profiles = mapOf(0L to ProfileKind.PERSONAL, 11L to ProfileKind.PRIVATE),
         )
         rule.onNodeWithTag("item-f").assertIsDisplayed()
@@ -484,7 +607,7 @@ class HomeScreenTest {
     @Test fun shortcutTileShowsDotForItsPackage() {
         val a = key("alpha")
         val shortcut = net.cybercoretech.ghostdeck.model.ShortcutItem("s", "com.alpha", "new", 0, "New thing")
-        show(page(Placed(shortcut, cell(0, 0))), apps(a), badges = mapOf("com.alpha/0" to 1))
+        show(page(Placed(shortcut, cell(0, 0))), apps(a), prefs = Prefs(badgeStyle = BadgeStyle.DOT), badges = mapOf("com.alpha/0" to 1))
         rule.onNodeWithTag("badge-s", useUnmergedTree = true).assertIsDisplayed()
     }
 
@@ -500,5 +623,129 @@ class HomeScreenTest {
         unavailable = setOf(11L) // the Private Space locks
         rule.waitForIdle()
         rule.onAllNodesWithTag("folder-sheet").assertCountEquals(0)
+    }
+
+    // ---- M2 widgets -------------------------------------------------------
+
+    private val tagRenderer = net.cybercoretech.ghostdeck.widgets.WidgetRenderer { item, _, modifier ->
+        androidx.compose.foundation.layout.Box(modifier.testTag("content-${item.id}")) { androidx.compose.material3.Text("tile ${item.id}") }
+    }
+
+    private fun showWidgets(
+        layout: Layout,
+        registry: WidgetRegistry,
+        prefs: Prefs = Prefs(),
+        unavailable: Set<Long> = emptySet(),
+        profiles: Map<Long, ProfileKind> = mapOf(0L to ProfileKind.PERSONAL),
+        onLayoutChange: ((Layout) -> Layout) -> Unit = {},
+    ) {
+        val pack = ThemeRepository(ctx).load(prefs.themePack)
+        rule.setContent {
+            HomeScreen(
+                state = HomeUiState(layout, emptyMap(), unavailable, prefs = prefs, profiles = profiles),
+                pack = pack, launcher = launcher, icons = FakeIcons(), homePresses = emptyFlow(),
+                onPageChanged = {}, onSwipeUp = { swipedUp++ }, onSwipeDown = { swipedDown++ },
+                onLayoutChange = onLayoutChange, widgets = registry,
+            )
+        }
+    }
+
+    private fun registry(relevance: RelevanceSource? = null) = WidgetRegistry().also { r ->
+        r.register(TileItem::class, tagRenderer)
+        r.register(AppWidgetItem::class, tagRenderer)
+        relevance?.let { r.relevance = it }
+    }
+
+    @Test fun widgetRendersAtItsSpan() {
+        showWidgets(page(Placed(TileItem("t", TileKind.CLOCK), cell(1, 2, 2, 2))), registry())
+        rule.onNodeWithText("tile t").assertIsDisplayed()
+        val grid = rule.onNodeWithTag("page-grid").getBoundsInRoot()
+        val w = rule.onNodeWithTag("widget-t").getBoundsInRoot()
+        val cellW = grid.width / 5
+        val cellH = grid.height / 6
+        assertEquals((grid.left + cellW * 1).value, w.left.value, 0.6f)
+        assertEquals((grid.top + cellH * 2).value, w.top.value, 0.6f)
+        assertEquals((cellW * 2).value, w.width.value, 0.6f)
+        assertEquals((cellH * 2).value, w.height.value, 0.6f)
+    }
+
+    @Test fun voidWidgetSurfacesWithReason() {
+        val relevant = MutableStateFlow(Relevance(false, null))
+        val reg = registry(RelevanceSource { relevant })
+        val void = TileItem("v", TileKind.NEXT_ALARM, visibility = WidgetVisibility.VOID)
+        showWidgets(page(Placed(void, cell(0, 0, 2, 2)), Placed(TileItem("a", TileKind.CLOCK), cell(2, 0, 2, 2))), reg)
+        rule.onAllNodesWithText("tile v").assertCountEquals(0)
+        rule.onNodeWithText("tile a").assertIsDisplayed()
+        val before = rule.onNodeWithTag("widget-a").getBoundsInRoot()
+
+        relevant.value = Relevance(true, "surfaced because an alarm is within the hour")
+        rule.onNodeWithText("tile v").assertIsDisplayed()
+        rule.onNodeWithText("surfaced because an alarm is within the hour").assertIsDisplayed()
+        assertEquals("nothing else moves when it surfaces", before, rule.onNodeWithTag("widget-a").getBoundsInRoot())
+
+        relevant.value = Relevance(false, null)
+        rule.onAllNodesWithText("tile v").assertCountEquals(0)
+        rule.onAllNodesWithText("surfaced because an alarm is within the hour").assertCountEquals(0)
+    }
+
+    @Test fun lockedPrivateWidgetIsNotRendered() {
+        val aw = AppWidgetItem("w", 4, "com.bank/.W", userSerial = 11)
+        showWidgets(
+            page(Placed(aw, cell(0, 0, 2, 2))), registry(),
+            unavailable = setOf(11L), profiles = mapOf(0L to ProfileKind.PERSONAL, 11L to ProfileKind.PRIVATE),
+        )
+        rule.onAllNodesWithText("tile w").assertCountEquals(0)
+    }
+
+    @Test fun swipeRightFromFirstPageOpensLeftPanelWhenEnabled() {
+        showWidgets(page(Placed(TileItem("t", TileKind.CLOCK), cell(0, 0, 2, 2))), registry(), prefs = Prefs(leftPanel = true))
+        rule.onAllNodesWithTag("left-panel").assertCountEquals(0)
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeRight() }
+        rule.onNodeWithTag("left-panel").assertIsDisplayed()
+    }
+
+    @Test fun leftPanelOffByDefault() {
+        showWidgets(page(Placed(TileItem("t", TileKind.CLOCK), cell(0, 0, 2, 2))), registry())
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeRight() }
+        rule.onAllNodesWithTag("left-panel").assertCountEquals(0)
+    }
+
+    @Test fun quickNoteEditPersists() {
+        val changes = mutableListOf<(Layout) -> Layout>()
+        val reg = buildWidgetRegistry(
+            source = FakeWidgetSource(), tiles = FakeTileSources(), signals = TestSignals(),
+            purposeOf = { Purpose.TOOLS }, clock = { 0L }, onLayoutChange = { changes += it },
+        )
+        val note = TileItem("n", TileKind.QUICK_NOTE)
+        val layout = page(Placed(note, cell(0, 0, 4, 2)))
+        showWidgets(layout, reg, onLayoutChange = { changes += it })
+        rule.onNodeWithContentDescription("Quick note").performTextReplacement("buy milk")
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        // Applied to a layout that changed meanwhile: the note lands on the current layout, nothing else is undone.
+        val current = (layout.place(AppItem("x", key("x")), 0, cell(4, 5)) as LayoutResult.Ok).layout
+        val after = changes.fold(current) { l, f -> f(l) }
+        assertEquals("buy milk", (after.findItem("n") as TileItem).note)
+        assertTrue(after.findItem("x") != null)
+    }
+
+    @Test fun lockedPrivateStackMemberIsNotRendered() {
+        val r = registry()
+        r.register(StackItem::class, StackRenderer(r) { _, _ -> })
+        val bank = AppWidgetItem("bank", 4, "com.bank/.W", userSerial = 11)
+        val stack = StackItem("s", listOf(bank, TileItem("clock", TileKind.CLOCK), TileItem("bat", TileKind.BATTERY)), shownIndex = 0)
+        val allHidden = StackItem("h", listOf(bank.copy(id = "b1", appWidgetId = 5), bank.copy(id = "b2", appWidgetId = 6)))
+        showWidgets(
+            page(Placed(stack, cell(0, 0, 2, 2)), Placed(allHidden, cell(2, 0, 2, 2))), r,
+            unavailable = setOf(11L), profiles = mapOf(0L to ProfileKind.PERSONAL, 11L to ProfileKind.PRIVATE),
+        )
+        rule.onAllNodesWithText("tile bank").assertCountEquals(0)
+        rule.onNodeWithText("tile clock").assertIsDisplayed()
+        repeat(3) {
+            rule.onNodeWithTag("widget-s").performTouchInput { swipeUp() }
+            rule.onAllNodesWithText("tile bank").assertCountEquals(0)
+        }
+        rule.onAllNodesWithText("tile b1").assertCountEquals(0)
+        rule.onAllNodesWithText("tile b2").assertCountEquals(0)
     }
 }
