@@ -328,10 +328,12 @@ fun HomeScreen(
         val latestLayoutChange by rememberUpdatedState(onLayoutChange)
         val env = remember(
             state.apps, state.unavailableUsers, state.profiles, state.prefs.swipeMarks, state.prefs.debugGridBounds, state.badges,
+            state.prefs.badgeStyle,
             launcher, icons, session, draggingId, shownTiles, onTileComposed, registry, state.editing, reduceMotion,
         ) {
             TileEnv(
                 apps = state.apps, unavailableUsers = state.unavailableUsers, profiles = state.profiles, swipeMarks = state.prefs.swipeMarks, gridBounds = state.prefs.debugGridBounds, badges = state.badges,
+                badgeStyle = state.prefs.badgeStyle,
                 launcher = launcher, icons = icons,
                 openFolder = { openFolderId = it.id }, showShortcuts = { menu = MenuTarget(it.id) },
                 geometry = session.geometry, draggingId = draggingId,

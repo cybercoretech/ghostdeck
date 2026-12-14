@@ -7,10 +7,12 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -26,6 +28,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.test.core.app.ApplicationProvider
@@ -35,6 +38,7 @@ import net.cybercoretech.ghostdeck.catalog.AppEntry
 import net.cybercoretech.ghostdeck.catalog.ProfileKind
 import net.cybercoretech.ghostdeck.model.AppItem
 import net.cybercoretech.ghostdeck.model.AppKey
+import net.cybercoretech.ghostdeck.model.BadgeStyle
 import net.cybercoretech.ghostdeck.model.Cell
 import net.cybercoretech.ghostdeck.model.Dock
 import net.cybercoretech.ghostdeck.model.FolderItem
@@ -66,6 +70,7 @@ import net.cybercoretech.ghostdeck.widgets.WidgetRegistry
 import net.cybercoretech.ghostdeck.widgets.StackRenderer
 import net.cybercoretech.ghostdeck.model.StackItem
 import net.cybercoretech.ghostdeck.widgets.buildWidgetRegistry
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -98,20 +103,23 @@ class HomeScreenTest {
         badges: Map<String, Int> = emptyMap(),
         profiles: Map<Long, ProfileKind> = (apps.keys.map { it.userSerial } + unavailable).associateWith { ProfileKind.PERSONAL },
         onLayoutChange: ((Layout) -> Layout) -> Unit = {},
+        fontScale: Float = 1f,
     ) {
         val pack = ThemeRepository(ctx).load(prefs.themePack)
         rule.setContent {
-            HomeScreen(
-                state = HomeUiState(layout, apps, unavailable, badges = badges, prefs = prefs, profiles = profiles),
-                pack = pack,
-                launcher = launcher,
-                icons = FakeIcons(),
-                homePresses = emptyFlow(),
-                onPageChanged = {},
-                onSwipeUp = { swipedUp++ },
-                onSwipeDown = { swipedDown++ },
-                onLayoutChange = onLayoutChange,
-            )
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                HomeScreen(
+                    state = HomeUiState(layout, apps, unavailable, badges = badges, prefs = prefs, profiles = profiles),
+                    pack = pack,
+                    launcher = launcher,
+                    icons = FakeIcons(),
+                    homePresses = emptyFlow(),
+                    onPageChanged = {},
+                    onSwipeUp = { swipedUp++ },
+                    onSwipeDown = { swipedDown++ },
+                    onLayoutChange = onLayoutChange,
+                )
+            }
         }
     }
 
@@ -280,24 +288,78 @@ class HomeScreenTest {
 
     @Test fun dotShownWhenCountPositive() {
         val a = key("a")
-        show(Layout(pages = listOf(Page(listOf(Placed(AppItem("ia", a), cell(2, 3)))))), apps(a), badges = mapOf("com.a/0" to 3))
+        show(Layout(pages = listOf(Page(listOf(Placed(AppItem("ia", a), cell(2, 3)))))), apps(a), prefs = Prefs(badgeStyle = BadgeStyle.DOT), badges = mapOf("com.a/0" to 3))
         rule.onNodeWithTag("badge-ia", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test fun noDotWithoutCount() {
         val a = key("a")
-        show(Layout(pages = listOf(Page(listOf(Placed(AppItem("ia", a), cell(2, 3)))))), apps(a), badges = mapOf("com.a/10" to 3))
+        show(Layout(pages = listOf(Page(listOf(Placed(AppItem("ia", a), cell(2, 3)))))), apps(a), prefs = Prefs(badgeStyle = BadgeStyle.DOT), badges = mapOf("com.a/10" to 3))
         rule.onAllNodesWithTag("badge-ia", useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test fun badgedIconAnnouncesNotifications() {
         val a = key("a"); val b = key("b")
         val layout = Layout(pages = listOf(Page(listOf(Placed(AppItem("ia", a), cell(0, 0)), Placed(AppItem("ib", b), cell(1, 0))))))
-        show(layout, apps(a, b), badges = mapOf("com.a/0" to 3))
+        show(layout, apps(a, b), prefs = Prefs(badgeStyle = BadgeStyle.DOT), badges = mapOf("com.a/0" to 3))
         rule.onNodeWithContentDescription("A, has notifications").assertIsDisplayed()
         // An icon without a badge keeps announcing just its label.
         rule.onAllNodesWithContentDescription("B, has notifications").assertCountEquals(0)
         rule.onNodeWithText("B").assertIsDisplayed()
+    }
+
+    @Test fun numericBadgeShowsTheCount() {
+        val a = key("a")
+        show(page(Placed(AppItem("ia", a), cell(2, 3))), apps(a), prefs = Prefs(badgeStyle = BadgeStyle.NUMERIC), badges = mapOf("com.a/0" to 3))
+        rule.onNodeWithTag("badge-ia", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("badge-count-ia", useUnmergedTree = true).assertTextEquals("3")
+        rule.onNodeWithContentDescription("A, 3 notifications").assertIsDisplayed()
+    }
+
+    @Test fun numericBadgeCapsAt99Plus() {
+        val a = key("a")
+        show(page(Placed(AppItem("ia", a), cell(2, 3))), apps(a), prefs = Prefs(badgeStyle = BadgeStyle.NUMERIC), badges = mapOf("com.a/0" to 150))
+        rule.onNodeWithTag("badge-count-ia", useUnmergedTree = true).assertTextEquals("99+")
+    }
+
+    @Test fun dotStyleDrawsNoNumber() {
+        val a = key("a")
+        show(page(Placed(AppItem("ia", a), cell(2, 3))), apps(a), prefs = Prefs(badgeStyle = BadgeStyle.DOT), badges = mapOf("com.a/0" to 3))
+        rule.onNodeWithTag("badge-ia", useUnmergedTree = true).assertIsDisplayed()
+        rule.onAllNodesWithTag("badge-count-ia", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test fun noBadgeWhenStyleIsOff() {
+        val a = key("a")
+        show(page(Placed(AppItem("ia", a), cell(2, 3))), apps(a), prefs = Prefs(badgeStyle = BadgeStyle.OFF), badges = mapOf("com.a/0" to 3))
+        rule.onAllNodesWithTag("badge-ia", useUnmergedTree = true).assertCountEquals(0)
+        rule.onAllNodesWithTag("badge-count-ia", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test fun folderBadgeSumsItsVisibleChildren() {
+        val a = key("alpha"); val b = key("beta"); val v = key("vault", user = 11)
+        val folder = FolderItem("f", "Stuff", listOf(AppItem("fa", a), AppItem("fb", b), AppItem("fv", v)))
+        val entries = apps(a, b) + (v to AppEntry(v, "Vault", ProfileKind.PRIVATE))
+        show(
+            page(Placed(folder, cell(0, 0))), entries, unavailable = setOf(11L), prefs = Prefs(badgeStyle = BadgeStyle.NUMERIC),
+            badges = mapOf("com.alpha/0" to 2, "com.beta/0" to 4, "com.vault/11" to 7),
+            profiles = mapOf(0L to ProfileKind.PERSONAL, 11L to ProfileKind.PRIVATE),
+        )
+        // The private child is locked away, so its 7 never reach the folder's pill.
+        rule.onNodeWithTag("badge-count-f", useUnmergedTree = true).assertTextEquals("6")
+    }
+
+    @Test fun numericBadgeFitsAtDoubleFontScale() {
+        val a = key("a")
+        show(
+            page(Placed(AppItem("ia", a), cell(2, 3))), apps(a),
+            prefs = Prefs(badgeStyle = BadgeStyle.NUMERIC), badges = mapOf("com.a/0" to 123), fontScale = 2f,
+        )
+        val tile = rule.onNodeWithTag("item-ia").getBoundsInRoot()
+        val pill = rule.onNodeWithTag("badge-ia", useUnmergedTree = true).getBoundsInRoot()
+        val text = rule.onNodeWithTag("badge-count-ia", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue("pill $pill stays inside $tile", pill.left >= tile.left && pill.top >= tile.top && pill.right <= tile.right && pill.bottom <= tile.bottom)
+        assertTrue("text $text stays inside $pill", text.left >= pill.left && text.top >= pill.top && text.right <= pill.right && text.bottom <= pill.bottom)
     }
 
     private fun showWithHomePresses(initial: HomeUiState, presses: MutableSharedFlow<Unit>, pages: MutableList<Int>, onDone: () -> Unit): (HomeUiState) -> Unit {
@@ -510,7 +572,7 @@ class HomeScreenTest {
     @Test fun folderShowsDotWhenAnyVisibleChildHasNotifications() {
         val a = key("alpha"); val b = key("beta")
         val folder = FolderItem("f", "Stuff", listOf(AppItem("fa", a), AppItem("fb", b)))
-        show(page(Placed(folder, cell(0, 0))), apps(a, b), badges = mapOf("com.beta/0" to 2))
+        show(page(Placed(folder, cell(0, 0))), apps(a, b), prefs = Prefs(badgeStyle = BadgeStyle.DOT), badges = mapOf("com.beta/0" to 2))
         rule.onNodeWithTag("badge-f", useUnmergedTree = true).assertIsDisplayed()
     }
 
@@ -520,6 +582,7 @@ class HomeScreenTest {
         val entries = apps(a) + (v to AppEntry(v, "Vault", ProfileKind.PRIVATE))
         show(
             page(Placed(folder, cell(0, 0))), entries, unavailable = setOf(11L),
+            prefs = Prefs(badgeStyle = BadgeStyle.DOT),
             badges = mapOf("com.vault/11" to 4), profiles = mapOf(0L to ProfileKind.PERSONAL, 11L to ProfileKind.PRIVATE),
         )
         rule.onNodeWithTag("item-f").assertIsDisplayed()
@@ -529,7 +592,7 @@ class HomeScreenTest {
     @Test fun shortcutTileShowsDotForItsPackage() {
         val a = key("alpha")
         val shortcut = net.cybercoretech.ghostdeck.model.ShortcutItem("s", "com.alpha", "new", 0, "New thing")
-        show(page(Placed(shortcut, cell(0, 0))), apps(a), badges = mapOf("com.alpha/0" to 1))
+        show(page(Placed(shortcut, cell(0, 0))), apps(a), prefs = Prefs(badgeStyle = BadgeStyle.DOT), badges = mapOf("com.alpha/0" to 1))
         rule.onNodeWithTag("badge-s", useUnmergedTree = true).assertIsDisplayed()
     }
 
