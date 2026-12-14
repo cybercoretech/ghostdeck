@@ -1,0 +1,269 @@
+package net.cybercoretech.ghostdeck.home.drawer
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.text.Normalizer
+import kotlinx.coroutines.launch
+import net.cybercoretech.ghostdeck.badges.BadgeCounts
+import net.cybercoretech.ghostdeck.catalog.AppEntry
+import net.cybercoretech.ghostdeck.catalog.ProfileKind
+import net.cybercoretech.ghostdeck.home.AppImage
+import net.cybercoretech.ghostdeck.home.NotificationBadge
+import net.cybercoretech.ghostdeck.home.TileEnv
+import net.cybercoretech.ghostdeck.home.badgeTalkBack
+import net.cybercoretech.ghostdeck.home.onAccent
+import net.cybercoretech.ghostdeck.model.AppKey
+import net.cybercoretech.ghostdeck.model.BadgeStyle
+import net.cybercoretech.ghostdeck.ui.theme.GhostdeckFonts
+import net.cybercoretech.ghostdeck.ui.theme.LocalTokens
+
+private val TILE_ICON = 44.dp
+private val TILE_MIN_HEIGHT = 84.dp
+private val LETTER_STRIP_WIDTH = 18.dp
+private const val OTHER_LETTER = "…"
+private val LETTERS: List<String> = ('A'..'Z').map(Char::toString)
+
+/** One line of the drawer grid: a letter heading, or an app. */
+internal sealed interface DrawerRow {
+    data class Header(val letter: String) : DrawerRow
+    data class App(val entry: AppEntry) : DrawerRow
+}
+
+/**
+ * The A-Z bucket [label] files under: its first letter, accent-free and uppercased ("Émile" -> "E").
+ * Anything that does not start with a letter (blank, a digit, a symbol) goes to the "…" bucket.
+ */
+internal fun sectionLetter(label: String): String {
+    val first = label.firstOrNull { !it.isWhitespace() } ?: return OTHER_LETTER
+    // Strip accents so "Émile" files under E, as the catalog's collator sorts it.
+    val base = Normalizer.normalize(first.toString(), Normalizer.Form.NFD)
+        .firstOrNull { Character.getType(it.code) != Character.NON_SPACING_MARK.toInt() } ?: return OTHER_LETTER
+    val upper = base.uppercaseChar()
+    return if (upper.isLetter()) upper.toString() else OTHER_LETTER
+}
+
+/**
+ * [apps] (already sorted by the catalog) as grid rows: one header before each letter's first app,
+ * and only the matching apps (no headers) while [query] is non-blank.
+ */
+internal fun drawerRows(apps: List<AppEntry>, query: String): List<DrawerRow> {
+    val q = query.trim()
+    val matches = if (q.isEmpty()) apps else apps.filter { it.label.contains(q, ignoreCase = true) }
+    if (q.isNotEmpty()) return matches.map { DrawerRow.App(it) }
+    val rows = mutableListOf<DrawerRow>()
+    val headed = mutableSetOf<String>()
+    matches.forEach { entry ->
+        val letter = sectionLetter(entry.label)
+        if (headed.add(letter)) rows += DrawerRow.Header(letter)
+        rows += DrawerRow.App(entry)
+    }
+    return rows
+}
+
+private fun List<DrawerRow>.indexOfSection(letter: String): Int =
+    indexOfFirst { it is DrawerRow.Header && it.letter == letter }
+
+/**
+ * The full-screen app drawer: a search field, an A-Z grid of [apps] (minus [hidden]) and a right-edge
+ * letter strip that jumps to a section. Tiles launch through [onLaunch] and long-press through
+ * [onLongPress]; a tap on empty space or Back calls [onClose].
+ */
+@Composable
+fun AppDrawer(
+    apps: List<AppEntry>,
+    hidden: Set<AppKey>,
+    env: TileEnv,
+    onLaunch: (AppEntry) -> Unit,
+    onLongPress: (AppEntry) -> Unit,
+    onClose: () -> Unit,
+) {
+    val tokens = LocalTokens.current
+    var query by rememberSaveable { mutableStateOf("") }
+    val shown = remember(apps, hidden) { apps.filter { it.key !in hidden } }
+    val rows = remember(shown, query) { drawerRows(shown, query) }
+    val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    BackHandler { onClose() }
+    // Typing can shrink the list under the scroll position: go back to the top instead of past the end.
+    LaunchedEffect(rows.size) {
+        if (rows.isNotEmpty() && gridState.firstVisibleItemIndex > rows.lastIndex) gridState.scrollToItem(0)
+    }
+    Box(
+        Modifier.fillMaxSize().testTag("app-drawer")
+            .background(tokens.glass.copy(alpha = tokens.glassAlpha))
+            // A tap on empty space (the scrim) closes. Taps on the field, tiles or letters are consumed first.
+            .pointerInput(Unit) { detectTapGestures { onClose() } },
+    ) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(12.dp)) {
+            DrawerSearch(query, onChange = { query = it })
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 72.dp),
+                    state = gridState,
+                    contentPadding = PaddingValues(end = LETTER_STRIP_WIDTH, bottom = 24.dp),
+                    modifier = Modifier.fillMaxSize().testTag("drawer-grid"),
+                ) {
+                    rows.forEach { row ->
+                        when (row) {
+                            is DrawerRow.Header -> item(key = "header-${row.letter}", span = { GridItemSpan(maxLineSpan) }) {
+                                DrawerHeader(row.letter)
+                            }
+                            is DrawerRow.App -> item(key = "app-${row.entry.key.packageName}-${row.entry.key.className}-${row.entry.key.userSerial}") {
+                                DrawerAppTile(row.entry, env, onLaunch, onLongPress)
+                            }
+                        }
+                    }
+                }
+                Column(
+                    Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    // Each letter gets an equal slot: on a short screen 26 fixed-height rows would overflow
+                    // and the last letters would be measured to nothing.
+                    LETTERS.forEach { letter ->
+                        Box(
+                            Modifier.weight(1f).width(LETTER_STRIP_WIDTH).testTag("drawer-letter-$letter")
+                                .clickable {
+                                    val index = rows.indexOfSection(letter)
+                                    if (index >= 0) scope.launch { gridState.animateScrollToItem(index) }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(letter, color = tokens.muted, fontFamily = GhostdeckFonts.mono, fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawerSearch(query: String, onChange: (String) -> Unit) {
+    val tokens = LocalTokens.current
+    BasicTextField(
+        value = query,
+        onValueChange = onChange,
+        singleLine = true,
+        textStyle = TextStyle(color = tokens.text, fontFamily = GhostdeckFonts.ui, fontSize = 16.sp),
+        cursorBrush = SolidColor(tokens.accent),
+        modifier = Modifier.fillMaxWidth().testTag("drawer-search"),
+        decorationBox = { field ->
+            Box(Modifier.fillMaxWidth().background(tokens.border.copy(alpha = 0.35f), RoundedCornerShape(12.dp)).padding(12.dp)) {
+                if (query.isEmpty()) Text("Search apps", color = tokens.muted, fontFamily = GhostdeckFonts.ui, fontSize = 16.sp)
+                field()
+            }
+        },
+    )
+}
+
+@Composable
+private fun DrawerHeader(letter: String) {
+    val tokens = LocalTokens.current
+    Text(
+        letter,
+        Modifier.fillMaxWidth().testTag("drawer-header-$letter").padding(start = 4.dp, top = 10.dp, bottom = 4.dp),
+        color = tokens.accent, fontFamily = GhostdeckFonts.display, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+    )
+}
+
+@Composable
+private fun DrawerAppTile(entry: AppEntry, env: TileEnv, onLaunch: (AppEntry) -> Unit, onLongPress: (AppEntry) -> Unit) {
+    val tokens = LocalTokens.current
+    val tag = "${entry.key.packageName}-${entry.key.userSerial}"
+    val count = env.badges[BadgeCounts.key(entry.key.packageName, entry.key.userSerial)] ?: 0
+    Column(
+        Modifier.fillMaxWidth().heightIn(min = TILE_MIN_HEIGHT)
+            .testTag("drawer-app-$tag")
+            .combinedClickable(onClick = { onLaunch(entry) }, onLongClick = { onLongPress(entry) })
+            .semantics { contentDescription = drawerTalkBack(entry, env.badgeStyle, count) }
+            .padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(Modifier.size(TILE_ICON)) {
+            AppImage(entry.key, TILE_ICON, env.icons)
+            profileMark(entry.profile)?.let { (mark, spoken) ->
+                Text(
+                    mark,
+                    Modifier.align(Alignment.BottomStart).testTag("drawer-profile-$tag")
+                        .background(tokens.accentAlt, CircleShape).padding(horizontal = 4.dp)
+                        .semantics { contentDescription = spoken },
+                    color = onAccent(tokens.accentAlt), fontFamily = GhostdeckFonts.mono, fontSize = 9.sp,
+                )
+            }
+            NotificationBadge(
+                style = env.badgeStyle, count = count, iconSize = TILE_ICON, tag = "drawer-badge-$tag",
+                modifier = Modifier.align(Alignment.TopEnd),
+            )
+        }
+        Text(
+            entry.label,
+            Modifier.fillMaxWidth(),
+            color = tokens.text, fontFamily = GhostdeckFonts.ui, fontSize = 11.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** The letter shown on a profile mark and what a screen reader calls it; null for personal apps. */
+private fun profileMark(kind: ProfileKind): Pair<String, String>? = when (kind) {
+    ProfileKind.WORK -> "W" to "Work"
+    ProfileKind.PRIVATE -> "P" to "Private"
+    else -> null
+}
+
+private fun drawerTalkBack(entry: AppEntry, badgeStyle: BadgeStyle, count: Int): String {
+    val base = badgeTalkBack(entry.label, badgeStyle, count) ?: entry.label
+    val profile = when (entry.profile) {
+        ProfileKind.WORK -> "work"
+        ProfileKind.PRIVATE -> "private"
+        else -> null
+    }
+    return if (profile == null) base else "$base, $profile"
+}
