@@ -3,13 +3,18 @@ package net.cybercoretech.ghostdeck.settings
 import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import net.cybercoretech.ghostdeck.model.Prefs
 import net.cybercoretech.ghostdeck.testutil.RobolectricMotion
@@ -62,5 +67,18 @@ class WallpaperDialogTest {
         rule.onNodeWithTag("wallpaper-cancel").performClick()
         assertEquals(emptyList<Int>(), setFlags)
         assertEquals(1, dismissed)
+    }
+
+    @Test fun noPreviewShowsTheUnavailablePlaceholder() {
+        show(preview = null)
+        rule.onNodeWithText("Preview unavailable").assertIsDisplayed()
+    }
+
+    @Test fun tappingTheScrimDismisses() {
+        show()
+        // The dialog is centred; the top-left corner of the root is scrim.
+        rule.onRoot().performTouchInput { click(Offset(2f, 2f)) }
+        assertEquals(1, dismissed)
+        assertEquals(emptyList<Int>(), setFlags)
     }
 }

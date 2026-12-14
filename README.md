@@ -2,14 +2,14 @@
 
 **A privacy-first Android launcher that rearranges itself for where you are, works as a power tool, and never phones home.**
 
-> 🚧 **Status: M2 (widgets) working, plus folders, pages, badges and wallpaper.** On `feat/folders-pages-badges-wallpaper` (based on the unmerged `feat/m2-widgets`): M1's home core plus universal widgets - Ghostdeck tiles (Clock, Next alarm, Battery, Quick note, Next event, System) and Android AppWidgets in one grid, manual stacks you cycle with a swipe, Void surfacing with reasons, the Haunt animation, the left panel (off by default), Spectral Glass icons and tiles, and one widget picker with search. This branch adds folder rename and moving apps out of a folder, explicit add and remove page, notification badge styles (Off, Dot, Numbers with "99+" counts), and a wallpaper chooser that opens the system file picker so it can reach any folder. 333 unit tests pass, and the widget smoke test runs on a real device. Decks, search and the Command Bar come in later milestones, and there's no release APK yet.
+> 🚧 **Status: M2 (widgets) working, plus folders, pages, badges and wallpaper.** On `feat/folders-pages-badges-wallpaper` (based on the unmerged `feat/m2-widgets`): M1's home core plus universal widgets - Ghostdeck tiles (Clock, Next alarm, Battery, Quick note, Next event, System) and Android AppWidgets in one grid, manual stacks you cycle with a swipe, Void surfacing with reasons, the Haunt animation, the left panel (off by default), Spectral Glass icons and tiles, and one widget picker with search. This branch adds folder rename and moving apps out of a folder, explicit add and remove page, notification badge styles (Off, Dot, Numbers with "99+" counts), and a wallpaper chooser that opens the system file picker so it can reach any folder. 337 unit tests pass, and the widget smoke test runs on a real device. Decks, search and the Command Bar come in later milestones, and there's no release APK yet.
 
 What this branch adds:
 
 - **Folders** - rename one from its long-press menu, and move an app out of it from the folder sheet ("Move to home").
 - **Pages** - add a page from the edit bar, and remove the current page when it is empty.
 - **Badges** - an Off / Dot / Numbers choice in Settings. Numbers shows the count (capped at "99+"), and a folder sums its children.
-- **Wallpaper** - Settings > Wallpaper opens the system file picker (any folder), previews the image, and sets the home screen, lock screen or both.
+- **Wallpaper** - Settings > Wallpaper opens the system file picker (any folder), previews the image, and sets the home screen, lock screen or both. The chooser is unit-tested; on the test tablet the system picker could not return a file, so the picker-to-preview flow is not device-verified.
 
 | Home | Edit mode |
 |---|---|
@@ -22,6 +22,10 @@ What this branch adds:
 | Folder rename | Add page | Numeric badges |
 |---|---|---|
 | <img src="docs/screenshots/folder-rename.png" width="240" alt="The rename folder dialog with a new name typed"> | <img src="docs/screenshots/add-page.png" width="240" alt="A new empty page with the edit bar showing Add page and Remove page"> | <img src="docs/screenshots/numeric-badges.png" width="240" alt="A home icon showing a numeric notification badge"> |
+
+| Folder child menu |
+|---|
+| <img src="docs/screenshots/folder-move-out.png" width="240" alt="The folder child menu with Move to home, App info and Cancel"> |
 
 ## 🔧 Build and install
 

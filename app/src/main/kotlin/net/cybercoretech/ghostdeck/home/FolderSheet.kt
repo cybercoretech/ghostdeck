@@ -97,7 +97,7 @@ fun FolderSheet(folder: FolderItem, env: TileEnv, onMoveOut: (String) -> Unit, o
     val tokens = LocalTokens.current
     val alpha = rememberSheetAlpha()
     // The child whose long-press menu is open; the sheet stays up while it is, and after a move.
-    var childMenu by remember { mutableStateOf<Item?>(null) }
+    var childMenu by remember(folder.id) { mutableStateOf<Item?>(null) }
     val sheetEnv = remember(env, onDismiss) {
         env.copy(launcher = DismissingLauncher(env.launcher, onDismiss), layer = env.layer + 1)
     }

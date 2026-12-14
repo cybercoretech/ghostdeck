@@ -2,14 +2,19 @@ package net.cybercoretech.ghostdeck.settings
 
 import android.app.WallpaperManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -27,6 +32,29 @@ class WallpaperTest {
         // A file URI to a file that isn't there: the stream cannot be opened.
         val result = setWallpaper(ctx, Uri.fromFile(java.io.File(ctx.cacheDir, "missing.png")), WallpaperManager.FLAG_SYSTEM)
         assertTrue(result.isFailure)
+    }
+
+    /** A tiny real PNG, so the wallpaper manager has something it can decode. */
+    private fun pngBytes(): ByteArray {
+        val out = ByteArrayOutputStream()
+        Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, out)
+        return out.toByteArray()
+    }
+
+    @Test fun setWallpaperWritesTheImageAndClosesTheStream() {
+        val uri = Uri.parse("content://ghostdeck.test/wall.png")
+        var closed = false
+        val stream = object : ByteArrayInputStream(pngBytes()) {
+            override fun close() {
+                closed = true
+                super.close()
+            }
+        }
+        shadowOf(ctx.contentResolver).registerInputStream(uri, stream)
+        val result = setWallpaper(ctx, uri, WallpaperManager.FLAG_SYSTEM)
+        assertTrue("set succeeds: ${result.exceptionOrNull()}", result.isSuccess)
+        assertTrue("the input stream is closed", closed)
+        assertNotNull("the home wallpaper is written", shadowOf(WallpaperManager.getInstance(ctx)).getBitmap(WallpaperManager.FLAG_SYSTEM))
     }
 
     @Test fun bothFlagsWriteHomeThenLockAndSucceed() {

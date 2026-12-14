@@ -199,6 +199,21 @@ class HomeScreenTest {
         assertEquals(listOf(b), launcher.launched)
     }
 
+    @Test fun folderChildLongPressOpensTheChildMenuNotTheHomeMenu() {
+        val a = key("alpha"); val b = key("beta"); val h = key("home")
+        val folder = FolderItem("f", "Stuff", listOf(AppItem("a", a), AppItem("b", b)))
+        // A home tile sits under the centred sheet: if the root gesture handled the press it would resolve an item.
+        val layout = page(Placed(folder, cell(0, 0)), Placed(AppItem("h", h), cell(2, 3)))
+        show(layout, apps(a, b, h))
+        rule.onNodeWithText("Stuff").performClick()
+        rule.onNodeWithTag("item-a").performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(800)
+        rule.onNodeWithTag("item-a").performTouchInput { up() }
+        rule.onAllNodesWithTag("item-menu").assertCountEquals(0)
+        rule.onNodeWithTag("folder-child-menu").assertIsDisplayed()
+        rule.onNodeWithTag("folder-move-out-a").assertIsDisplayed()
+    }
+
     @Test fun folderSheetMovesAChildOut() {
         val a = key("alpha"); val b = key("beta")
         val folder = FolderItem("f", "Stuff", listOf(AppItem("a", a), AppItem("b", b)))

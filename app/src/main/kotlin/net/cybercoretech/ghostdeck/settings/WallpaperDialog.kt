@@ -1,6 +1,7 @@
 package net.cybercoretech.ghostdeck.settings
 
 import android.app.WallpaperManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,6 +41,7 @@ import net.cybercoretech.ghostdeck.ui.theme.LocalTokens
 @Composable
 fun WallpaperDialog(preview: ImageBitmap?, onSet: (flags: Int) -> Unit, onDismiss: () -> Unit) {
     val tokens = LocalTokens.current
+    BackHandler { onDismiss() }
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),

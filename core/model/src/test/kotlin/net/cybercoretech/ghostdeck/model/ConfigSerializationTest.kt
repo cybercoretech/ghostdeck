@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -130,6 +131,19 @@ class ConfigSerializationTest {
         val migrated = chosen.migrateBadgeStyle()
         assertEquals(BadgeStyle.NUMERIC, migrated.badgeStyle)
         assertEquals(null, migrated.badges)
+    }
+
+    @Test fun aChosenBadgeStyleSurvivesLegacyBadgesFalse() {
+        listOf(BadgeStyle.DOT, BadgeStyle.NUMERIC).forEach { style ->
+            val migrated = Prefs(badges = false, badgeStyle = style).migrateBadgeStyle()
+            assertEquals(style, migrated.badgeStyle)
+            assertEquals(null, migrated.badges)
+        }
+    }
+
+    @Test fun anAlreadyMigratedConfigIsANoOp() {
+        val prefs = Prefs(badges = null, badgeStyle = BadgeStyle.NUMERIC)
+        assertSame(prefs, prefs.migrateBadgeStyle())
     }
 
     @Test fun badgeStyleRoundTrips() {

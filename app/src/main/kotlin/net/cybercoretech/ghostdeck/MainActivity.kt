@@ -395,7 +395,9 @@ class MainActivity : ComponentActivity() {
                                 wallpaperDialog = true
                                 // Decoded off the main thread, sampled down: a huge photo never blocks or exhausts memory.
                                 scope.launch {
-                                    wallpaperPreview = withContext(Dispatchers.IO) { decodeWallpaperPreview(this@MainActivity, uri) }
+                                    val decoded = withContext(Dispatchers.IO) { decodeWallpaperPreview(this@MainActivity, uri) }
+                                    // A newer pick may have replaced this one while the decode ran: never show its preview.
+                                    if (wallpaperUri == uri) wallpaperPreview = decoded
                                 }
                             }
                         }

@@ -73,6 +73,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import net.cybercoretech.ghostdeck.catalog.CatalogState
 import net.cybercoretech.ghostdeck.edit.DragSource
 import net.cybercoretech.ghostdeck.edit.DropOutcome
@@ -234,7 +235,7 @@ fun HomeScreen(
         }
         val callbacks = rememberUpdatedState(
             EditCallbacks(
-                enabled = menu == null && !showPicker && !showWidgetPicker && !panelOpen,
+                enabled = menu == null && !showPicker && !showWidgetPicker && !panelOpen && openFolderId == null && renaming == null,
                 allowEmptyLongPress = menu == null && !showPicker && !showWidgetPicker && openFolderId == null && !panelOpen,
                 grid = state.layout.grid,
                 fineByDefault = state.prefs.fineGrid,
@@ -389,7 +390,7 @@ fun HomeScreen(
                         onLayoutChange { it.addPage() }
                         scope.launch {
                             // The pager follows the layout on the next recomposition; scrolling before that clamps to the last page.
-                            snapshotFlow { pagerState.pageCount }.first { it > layoutPageCount }
+                            withTimeoutOrNull(2_000) { snapshotFlow { pagerState.pageCount }.first { it > layoutPageCount } }
                             pagerState.animateScrollToPage(layoutPageCount)
                         }
                     },
@@ -627,6 +628,7 @@ fun RenameFolderDialog(name: String, onSave: (String) -> Unit, onDismiss: () -> 
     val tokens = LocalTokens.current
     val alpha = rememberSheetAlpha()
     var text by remember(name) { mutableStateOf(name) }
+    BackHandler { onDismiss() }
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
