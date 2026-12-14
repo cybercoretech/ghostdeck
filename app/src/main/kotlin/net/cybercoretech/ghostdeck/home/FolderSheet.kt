@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,8 +35,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.function.Consumer
+import net.cybercoretech.ghostdeck.model.AppItem
 import net.cybercoretech.ghostdeck.model.AppKey
 import net.cybercoretech.ghostdeck.model.FolderItem
+import net.cybercoretech.ghostdeck.model.Item
 import net.cybercoretech.ghostdeck.model.ShortcutItem
 import net.cybercoretech.ghostdeck.platform.AppLauncher
 import net.cybercoretech.ghostdeck.theme.Contrast
@@ -90,9 +93,11 @@ internal fun rememberSheetAlpha(): Float {
 
 /** Full-screen scrim with a glass panel of the folder's children. Blurs the wallpaper where the system allows it. */
 @Composable
-fun FolderSheet(folder: FolderItem, env: TileEnv, onDismiss: () -> Unit) {
+fun FolderSheet(folder: FolderItem, env: TileEnv, onMoveOut: (String) -> Unit, onDismiss: () -> Unit) {
     val tokens = LocalTokens.current
     val alpha = rememberSheetAlpha()
+    // The child whose long-press menu is open; the sheet stays up while it is, and after a move.
+    var childMenu by remember { mutableStateOf<Item?>(null) }
     val sheetEnv = remember(env, onDismiss) {
         env.copy(launcher = DismissingLauncher(env.launcher, onDismiss), layer = env.layer + 1)
     }
@@ -114,12 +119,47 @@ fun FolderSheet(folder: FolderItem, env: TileEnv, onDismiss: () -> Unit) {
                 env.visibleChildren(folder).chunked(COLUMNS).forEach { row ->
                     Row(Modifier.fillMaxWidth()) {
                         row.forEachIndexed { i, child ->
-                            ItemTile(child, sheetEnv, CHILD_ICON, showLabel = true, index = i, modifier = Modifier.weight(1f).height(84.dp))
+                            ItemTile(
+                                child, sheetEnv, CHILD_ICON, showLabel = true, index = i,
+                                modifier = Modifier.weight(1f).height(84.dp),
+                                onLongClick = { childMenu = child },
+                            )
                         }
                         repeat(COLUMNS - row.size) { Box(Modifier.weight(1f)) }
                     }
                 }
             }
         }
+        childMenu?.let { child ->
+            GlassSurface(
+                Modifier.padding(24.dp).fillMaxWidth().testTag("folder-child-menu")
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+                alpha = alpha,
+            ) {
+                Column(Modifier.padding(vertical = 12.dp)) {
+                    SheetMenuRow("Move to home", "folder-move-out-${child.id}") {
+                        onMoveOut(child.id)
+                        childMenu = null
+                    }
+                    if (child is AppItem) SheetMenuRow("App info", "folder-app-info") {
+                        env.launcher.appInfo(child.app)
+                        childMenu = null
+                    }
+                    SheetMenuRow("Cancel", "folder-menu-cancel") { childMenu = null }
+                }
+            }
+        }
     }
+}
+
+/** A folder-sheet menu row: full width, at least 48 dp. */
+@Composable
+private fun SheetMenuRow(label: String, tag: String, onClick: () -> Unit) {
+    val tokens = LocalTokens.current
+    Text(
+        label,
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
+        color = tokens.text, fontFamily = GhostdeckFonts.ui, fontSize = 15.sp,
+    )
 }

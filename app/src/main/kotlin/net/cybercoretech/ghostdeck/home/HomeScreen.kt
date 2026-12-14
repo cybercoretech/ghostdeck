@@ -103,6 +103,7 @@ import net.cybercoretech.ghostdeck.model.remove
 import net.cybercoretech.ghostdeck.model.renameFolder
 import net.cybercoretech.ghostdeck.model.setSpan
 import net.cybercoretech.ghostdeck.model.setStackShown
+import net.cybercoretech.ghostdeck.model.takeOutOfFolder
 import net.cybercoretech.ghostdeck.model.setWidgetVisibility
 import net.cybercoretech.ghostdeck.model.unstack
 import net.cybercoretech.ghostdeck.model.setSwipeUp
@@ -384,7 +385,11 @@ fun HomeScreen(
             (openFolderId?.let { state.layout.findItem(it) } as? FolderItem)?.let { folder ->
                 // When its profile locks and every child goes hidden, the sheet must not stay up empty.
                 if (env.visibleChildren(folder).isEmpty()) LaunchedEffect(folder.id) { openFolderId = null }
-                else FolderSheet(folder, env) { openFolderId = null }
+                else FolderSheet(
+                    folder, env,
+                    onMoveOut = { id -> onLayoutChange { (it.takeOutOfFolder(id) as? LayoutResult.Ok)?.layout ?: it } },
+                    onDismiss = { openFolderId = null },
+                )
             }
             menu?.let { target ->
                 val item = state.layout.findItem(target.itemId)

@@ -3,6 +3,7 @@ package net.cybercoretech.ghostdeck.home
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -174,7 +175,10 @@ fun TileEnv.visibleChildren(folder: FolderItem): List<Item> = folder.children.fi
 
 /** One home, dock or folder item: icon, label, tap, swipe-up action. [index] staggers the first appearance. */
 @Composable
-fun ItemTile(item: Item, env: TileEnv, iconSize: Dp, showLabel: Boolean, index: Int, modifier: Modifier = Modifier) {
+fun ItemTile(
+    item: Item, env: TileEnv, iconSize: Dp, showLabel: Boolean, index: Int, modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+) {
     env.onTileComposed?.let { hook -> SideEffect { hook(item.id) } }
     // Hidden items keep their cell (nothing is placed over them) but draw nothing and take no input or semantics.
     if (env.stateOf(item) == TileState.Hidden) {
@@ -189,11 +193,11 @@ fun ItemTile(item: Item, env: TileEnv, iconSize: Dp, showLabel: Boolean, index: 
             if (geometry == null) Modifier
             else Modifier.onGloballyPositioned { geometry.items[item.id] = DropGeometry.Entry(it.boundsInRoot(), env.layer) },
         )
-    ItemTileContent(item, env, iconSize, showLabel, index, tracked)
+    ItemTileContent(item, env, iconSize, showLabel, index, tracked, onLongClick)
 }
 
 @Composable
-private fun ItemTileContent(item: Item, env: TileEnv, iconSize: Dp, showLabel: Boolean, index: Int, modifier: Modifier) {
+private fun ItemTileContent(item: Item, env: TileEnv, iconSize: Dp, showLabel: Boolean, index: Int, modifier: Modifier, onLongClick: (() -> Unit)?) {
     when (item) {
         is AppItem -> {
             val entry = env.apps[item.app]
@@ -206,6 +210,7 @@ private fun ItemTileContent(item: Item, env: TileEnv, iconSize: Dp, showLabel: B
                 badge = env.badges.hasCount(item.app.packageName, item.app.userSerial),
                 onTap = { env.launcher.launch(item.app, it) },
                 onSwipeUp = { runAction(item.swipeUp, item, env, it) },
+                onLongClick = onLongClick,
                 icon = { AppImage(item.app, iconSize, env.icons) },
             )
         }
@@ -219,6 +224,7 @@ private fun ItemTileContent(item: Item, env: TileEnv, iconSize: Dp, showLabel: B
                 badge = env.badges.hasCount(item.packageName, item.userSerial),
                 onTap = { env.launcher.launchShortcut(item, it) },
                 onSwipeUp = { runAction(item.swipeUp, item, env, it) },
+                onLongClick = onLongClick,
                 icon = { AppImage(owner, iconSize, env.icons) },
             )
         }
@@ -235,6 +241,7 @@ private fun ItemTileContent(item: Item, env: TileEnv, iconSize: Dp, showLabel: B
                 }
             },
             onTap = { env.openFolder(item) }, onSwipeUp = {},
+            onLongClick = onLongClick,
             icon = { FolderGlyph(item, iconSize, env) },
         )
         // On the grid widgets are drawn at their span by WidgetCell; as an icon-sized tile (the drag ghost) a
@@ -292,6 +299,8 @@ fun AppIcon(
     /** True when this tile has already materialized once (its page is being revisited). */
     alreadyShown: Boolean = false,
     onShown: () -> Unit = {},
+    /** When set, a long press runs it (and a plain tap still runs [onTap]). */
+    onLongClick: (() -> Unit)? = null,
     icon: @Composable () -> Unit,
 ) {
     val tokens = LocalTokens.current
@@ -342,7 +351,13 @@ fun AppIcon(
                     if (announce != null) stateDescription = announce
                 },
             )
-            .clickable(enabled = available) { onTap(coords.windowRect()) }
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(enabled = available, onClick = { onTap(coords.windowRect()) }, onLongClick = onLongClick)
+                } else {
+                    Modifier.clickable(enabled = available) { onTap(coords.windowRect()) }
+                },
+            )
             .then(swipeModifier),
     ) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {

@@ -17,6 +17,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
@@ -95,6 +97,7 @@ class HomeScreenTest {
         prefs: Prefs = Prefs(),
         badges: Map<String, Int> = emptyMap(),
         profiles: Map<Long, ProfileKind> = (apps.keys.map { it.userSerial } + unavailable).associateWith { ProfileKind.PERSONAL },
+        onLayoutChange: ((Layout) -> Layout) -> Unit = {},
     ) {
         val pack = ThemeRepository(ctx).load(prefs.themePack)
         rule.setContent {
@@ -107,6 +110,7 @@ class HomeScreenTest {
                 onPageChanged = {},
                 onSwipeUp = { swipedUp++ },
                 onSwipeDown = { swipedDown++ },
+                onLayoutChange = onLayoutChange,
             )
         }
     }
@@ -185,6 +189,27 @@ class HomeScreenTest {
         rule.onNodeWithText("Beta").assertIsDisplayed()
         rule.onNodeWithText("Beta").performClick()
         assertEquals(listOf(b), launcher.launched)
+    }
+
+    @Test fun folderSheetMovesAChildOut() {
+        val a = key("alpha"); val b = key("beta")
+        val folder = FolderItem("f", "Stuff", listOf(AppItem("a", a), AppItem("b", b)))
+        val layout = page(Placed(folder, cell(0, 0)))
+        val changes = mutableListOf<(Layout) -> Layout>()
+        show(layout, apps(a, b), onLayoutChange = { changes += it })
+        rule.onNodeWithText("Stuff").performClick()
+        // Down / advance / up in separate injections: each performTouchInput flushes its events, so the
+        // clock moves between them and the long press opens the child menu.
+        rule.onNodeWithTag("item-a").performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(800)
+        rule.onNodeWithTag("item-a").performTouchInput { up() }
+        // Activated through its click semantics: a touch click right after a long press is not dispatched by the harness.
+        rule.onNodeWithTag("folder-move-out-a").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals("one layout transform", 1, changes.size)
+        val after = changes.fold(layout) { l, f -> f(l) }
+        assertEquals(listOf("b"), (after.findItem("f") as FolderItem).children.map { it.id })
+        assertTrue("alpha is placed on the page", after.pages.any { p -> p.placed.any { it.item.id == "a" } })
+        rule.onNodeWithTag("folder-sheet").assertIsDisplayed()
     }
 
     @Test fun halfOffsetItemRendersBetweenCells() {
