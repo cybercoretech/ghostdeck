@@ -2,7 +2,14 @@
 
 **A privacy-first Android launcher that rearranges itself for where you are, works as a power tool, and never phones home.**
 
-> 🚧 **Status: M2 (widgets) working.** On `feat/m2-widgets` (not merged yet): M1's home core plus universal widgets - Ghostdeck tiles (Clock, Next alarm, Battery, Quick note, Next event, System) and Android AppWidgets in one grid, manual stacks you cycle with a swipe, Void surfacing with reasons, the Haunt animation, the left panel (off by default), Spectral Glass icons and tiles, and one widget picker with search. 310 unit tests pass, and the widget smoke test runs on a real device. Decks, search and the Command Bar come in later milestones, and there's no release APK yet.
+> 🚧 **Status: M2 (widgets) working, plus folders, pages, badges and wallpaper.** On `feat/folders-pages-badges-wallpaper` (based on the unmerged `feat/m2-widgets`): M1's home core plus universal widgets - Ghostdeck tiles (Clock, Next alarm, Battery, Quick note, Next event, System) and Android AppWidgets in one grid, manual stacks you cycle with a swipe, Void surfacing with reasons, the Haunt animation, the left panel (off by default), Spectral Glass icons and tiles, and one widget picker with search. This branch adds folder rename and moving apps out of a folder, explicit add and remove page, notification badge styles (Off, Dot, Numbers with "99+" counts), and a wallpaper chooser that opens the system file picker so it can reach any folder. 333 unit tests pass, and the widget smoke test runs on a real device. Decks, search and the Command Bar come in later milestones, and there's no release APK yet.
+
+What this branch adds:
+
+- **Folders** - rename one from its long-press menu, and move an app out of it from the folder sheet ("Move to home").
+- **Pages** - add a page from the edit bar, and remove the current page when it is empty.
+- **Badges** - an Off / Dot / Numbers choice in Settings. Numbers shows the count (capped at "99+"), and a folder sums its children.
+- **Wallpaper** - Settings > Wallpaper opens the system file picker (any folder), previews the image, and sets the home screen, lock screen or both.
 
 | Home | Edit mode |
 |---|---|
@@ -71,6 +78,8 @@ L1 draws, L2 decides (and records why), L3 turns input into one shared set of ac
 - 📄 [MVP design spec](docs/superpowers/specs/2026-11-07-ghostdeck-mvp-design.md)
 - 🗺️ [M0 + M1 build plan](docs/superpowers/plans/2026-11-07-ghostdeck-m0-m1-foundation.md)
 - 🧩 [M2 widgets build plan](docs/superpowers/plans/2026-11-08-ghostdeck-m2-widgets.md)
+- 📄 [Folders, pages, badges and wallpaper design](docs/superpowers/specs/2026-12-13-folders-pages-badges-wallpaper-design.md)
+- 🗂️ [Folders, pages, badges and wallpaper build plan](docs/superpowers/plans/2026-12-13-folders-pages-badges-wallpaper.md)
 - 🛡️ [Privacy](PRIVACY.md)
 
 ## 🛠️ Stack
