@@ -375,11 +375,15 @@ fun HomeScreen(
                 detectVerticalDragGestures(
                     onDragStart = { total = 0f },
                     onDragEnd = {
-                        if (total <= -thresholdPx) {
-                            // Nothing else open: the upward page swipe is the drawer's gesture.
-                            if (!latestEditing && menu == null && !showPicker && !showWidgetPicker && openFolderId == null) drawerOpen = true
-                            onSwipeUp()
-                        } else if (total >= thresholdPx) onSwipeDown()
+                        // The drawer is a full-screen layer: while it is open it owns the touch surface,
+                        // so page swipes must not fall through to the home gesture handlers.
+                        if (!drawerOpen) {
+                            if (total <= -thresholdPx) {
+                                // Nothing else open: the upward page swipe is the drawer's gesture.
+                                if (!latestEditing && menu == null && !showPicker && !showWidgetPicker && openFolderId == null) drawerOpen = true
+                                onSwipeUp()
+                            } else if (total >= thresholdPx) onSwipeDown()
+                        }
                     },
                 ) { change, dy ->
                     total += dy

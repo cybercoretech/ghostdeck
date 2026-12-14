@@ -392,6 +392,29 @@ class EditModeTest {
         assertEquals(0, editTriggered)
     }
 
+    @Test fun swipeDownWithTheDrawerOpenDoesNotReachHome() {
+        var swipeDowns = 0
+        val pack = ThemeRepository(ctx).load("ghostdeck")
+        rule.setContent {
+            HomeScreen(
+                state = HomeUiState(layout, apps, emptySet()),
+                pack = pack, launcher = launcher, icons = FakeIcons(), homePresses = emptyFlow(),
+                onPageChanged = {}, onSwipeUp = {}, onSwipeDown = { swipeDowns++ }, widgets = widgetRegistry,
+            )
+        }
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        rule.onNodeWithTag("app-drawer").assertIsDisplayed()
+        // The drawer's own margin: not the scrolling grid, not the letter strip - only the scrim is there.
+        rule.onNodeWithTag("app-drawer").performTouchInput {
+            down(Offset(2f, 100f))
+            moveBy(Offset(0f, 100f))
+            moveBy(Offset(0f, 100f))
+            moveBy(Offset(0f, 100f))
+            up()
+        }
+        assertEquals("the drawer owns its touch surface", 0, swipeDowns)
+    }
+
     @Test fun folderMenuRenamesTheFolder() {
         val folder = FolderItem("f", "Stuff", listOf(AppItem("fa", key("alpha")), AppItem("fb", key("beta"))))
         val folderLayout = Layout(pages = listOf(Page(listOf(Placed(folder, cell(0, 0))))))
