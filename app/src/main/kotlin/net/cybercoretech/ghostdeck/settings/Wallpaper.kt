@@ -15,26 +15,35 @@ private const val PREVIEW_MAX_SIDE = 512
  * Sets the wallpaper from [uri] for [flags] (`WallpaperManager.FLAG_SYSTEM`, `FLAG_LOCK`, or both).
  * The stream is always closed, and a bad URI comes back as [Result.failure] rather than an exception.
  *
- * A "both" request is two writes, home first: `setStream` only ever applies one at a time. If the
- * lock screen then fails there is no rollback - the partial result is reported as it is.
+ * A "both" request is two writes: `setStream` only ever applies one flag at a time, so both are
+ * attempted and the outcome of each is reported. There is no rollback.
  */
-fun setWallpaper(context: Context, uri: Uri, flags: Int): Result<Unit> {
-    fun apply(which: Int): Result<Unit> = runCatching {
+fun setWallpaper(context: Context, uri: Uri, flags: Int): Result<Unit> = applyWallpaperFlags(flags) { which ->
+    runCatching {
         val manager = WallpaperManager.getInstance(context)
         val stream = context.contentResolver.openInputStream(uri) ?: throw FileNotFoundException("Cannot open $uri")
         stream.use { manager.setStream(it, null, true, which) }
     }
+}
+
+/**
+ * Applies [flags] through [write], one call per requested target. A "both" request always attempts
+ * the home write and then the lock write, even if the first failed, and returns an honest message
+ * for the combination: full success, home only, lock only, or neither. Never rolls back.
+ */
+internal fun applyWallpaperFlags(flags: Int, write: (Int) -> Result<Unit>): Result<Unit> {
     val home = flags and WallpaperManager.FLAG_SYSTEM != 0
     val lock = flags and WallpaperManager.FLAG_LOCK != 0
-    if (home && lock) {
-        val homeResult = apply(WallpaperManager.FLAG_SYSTEM)
-        if (homeResult.isFailure) return Result.failure(IllegalStateException("Couldn't set wallpaper", homeResult.exceptionOrNull()))
-        return apply(WallpaperManager.FLAG_LOCK).fold(
-            onSuccess = { Result.success(Unit) },
-            onFailure = { Result.failure(IllegalStateException("Home wallpaper set; lock screen failed", it)) },
-        )
+    if (!home || !lock) return write(flags)
+    val homeResult = write(WallpaperManager.FLAG_SYSTEM)
+    // Attempted regardless of the home outcome: the lock write can still succeed on its own.
+    val lockResult = write(WallpaperManager.FLAG_LOCK)
+    return when {
+        homeResult.isSuccess && lockResult.isSuccess -> Result.success(Unit)
+        homeResult.isSuccess -> Result.failure(IllegalStateException("Home wallpaper set; lock screen failed", lockResult.exceptionOrNull()))
+        lockResult.isSuccess -> Result.failure(IllegalStateException("Couldn't set home wallpaper; lock screen set", homeResult.exceptionOrNull()))
+        else -> Result.failure(IllegalStateException("Couldn't set wallpaper: home and lock screen both failed", homeResult.exceptionOrNull()))
     }
-    return apply(flags)
 }
 
 /**
