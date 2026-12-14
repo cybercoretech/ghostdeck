@@ -396,7 +396,7 @@ fun HomeScreen(
                         dragging = session.isDragging, fineByDefault = state.prefs.fineGrid,
                         onLayoutChange = onLayoutChange, onOutcome = ::handle, onClose = { menu = null },
                         onStartEditing = { if (!state.editing) onEmptyLongPress() },
-                        onRename = { renaming = item as FolderItem },
+                        onRename = { renaming = item as? FolderItem; menu = null },
                     )
                 }
             }

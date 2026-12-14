@@ -282,6 +282,7 @@ class EditModeTest {
         show(layout = folderLayout)
         longPressAndDrag("item-f", null)
         rule.onNodeWithTag("menu-rename").performClick()
+        rule.onAllNodesWithTag("item-menu").assertCountEquals(0)
         rule.onNodeWithTag("rename-folder-field").performTextClearance()
         rule.onNodeWithTag("rename-folder-field").performTextInput("Work")
         rule.onNodeWithTag("rename-folder-save").assertHeightIsAtLeast(48.dp)
