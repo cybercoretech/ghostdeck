@@ -379,4 +379,20 @@ class LayoutOpsTest {
         assertEquals(2, r.pages.size)
         assertTrue(r.pages[1].addedByUser)
     }
+
+    @Test fun movingAnItemKeepsAnExplicitPage() {
+        val l = ok(Layout().place(app("a"), 0, cell(0, 0))).addPage()
+        val moved = ok(l.move("a", Target.Grid(0, cell(1, 0))))
+        assertTrue(moved.pages.last().addedByUser)
+        assertEquals(2, moved.dropEmptyTrailingPages().pages.size)
+    }
+
+    @Test fun placingAndRemovingOnAnExplicitPageKeepsItExplicit() {
+        var l = Layout().addPage()
+        l = ok(l.place(app("a"), 1, cell(0, 0)))
+        assertTrue(l.pages[1].addedByUser)
+        l = l.remove("a")
+        assertTrue(l.pages[1].addedByUser)
+        assertEquals(2, l.dropEmptyTrailingPages().pages.size)
+    }
 }

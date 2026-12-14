@@ -52,7 +52,7 @@ private fun rewrite(item: Item, drop: (Item) -> Boolean): Item? {
 
 private fun Layout.dropWhere(drop: (Item) -> Boolean): Layout = copy(
     pages = pages.map { page ->
-        Page(page.placed.mapNotNull { p -> rewrite(p.item, drop)?.let { Placed(it, p.cell) } })
+        page.copy(placed = page.placed.mapNotNull { p -> rewrite(p.item, drop)?.let { Placed(it, p.cell) } })
     },
     dock = Dock(dock.items.map { it?.let { i -> rewrite(i, drop) } }),
 )
@@ -63,14 +63,14 @@ private fun Layout.mapItems(f: (Item) -> Item): Layout {
         return if (m is FolderItem) m.copy(children = m.children.map(f)) else m
     }
     return copy(
-        pages = pages.map { page -> Page(page.placed.map { Placed(one(it.item), it.cell) }) },
+        pages = pages.map { page -> page.copy(placed = page.placed.map { Placed(one(it.item), it.cell) }) },
         dock = Dock(dock.items.map { it?.let(::one) }),
     )
 }
 
 private fun Layout.withPage(page: Int, placed: List<Placed>): Layout =
     if (page == pages.size) copy(pages = pages + Page(placed))
-    else copy(pages = pages.replaceAt(page, Page(placed)))
+    else copy(pages = pages.replaceAt(page, pages[page].copy(placed = placed)))
 
 /** Where a folder holding [itemId] lives: its id, and its page (null when it is in the dock). */
 private fun Layout.folderHolding(itemId: String): Pair<String, Int?>? {
@@ -97,7 +97,7 @@ private fun Layout.removeChildKeepingFolder(folderId: String, childId: String): 
         return if (rest.isEmpty()) null else item.copy(children = rest)
     }
     return copy(
-        pages = pages.map { page -> Page(page.placed.mapNotNull { p -> rewrite(p.item)?.let { Placed(it, p.cell) } }) },
+        pages = pages.map { page -> page.copy(placed = page.placed.mapNotNull { p -> rewrite(p.item)?.let { Placed(it, p.cell) } }) },
         dock = Dock(dock.items.map { it?.let(::rewrite) }),
     )
 }
@@ -245,7 +245,7 @@ fun Layout.createFolder(draggedId: String, ontoId: String, name: String = "Folde
     val base = remove(draggedId)
     val result = base.copy(
         pages = base.pages.map { page ->
-            Page(page.placed.map { if (it.item.id == ontoId) Placed(folder, it.cell) else it })
+            page.copy(placed = page.placed.map { if (it.item.id == ontoId) Placed(folder, it.cell) else it })
         },
         dock = Dock(base.dock.items.map { if (it?.id == ontoId) folder else it }),
     )
@@ -279,7 +279,7 @@ fun Layout.resize(newGrid: GridSize): Layout {
     fun fits(c: Cell) = newGrid.contains(c)
     val all = pages.flatMapIndexed { pi, page -> page.placed.map { pi to it } }
     val (kept, overflow) = all.partition { fits(it.second.cell) }
-    val keptPages = pages.indices.map { pi -> Page(kept.filter { it.first == pi }.map { it.second }) }
+    val keptPages = pages.indices.map { pi -> pages[pi].copy(placed = kept.filter { it.first == pi }.map { it.second }) }
     var out = copy(grid = newGrid, pages = keptPages)
     val ordered = overflow.sortedWith(
         compareBy({ it.first }, { it.second.cell.y }, { it.second.cell.x }),
@@ -392,7 +392,7 @@ fun Layout.createStack(draggedId: String, ontoId: String): LayoutResult {
     return LayoutResult.Ok(
         base.copy(
             pages = base.pages.map { page ->
-                Page(page.placed.map { if (it.item.id == ontoId) Placed(stack, cell) else it })
+                page.copy(placed = page.placed.map { if (it.item.id == ontoId) Placed(stack, cell) else it })
             },
         ),
     )
@@ -407,7 +407,7 @@ fun Layout.unstack(stackId: String, memberId: String): LayoutResult {
         // Degenerate stack (corrupt input): collapse to its member in place instead of throwing.
         return LayoutResult.Ok(
             copy(pages = pages.mapIndexed { i, page ->
-                if (i != pi) page else Page(page.placed.map { if (it.item.id == stackId) Placed(member, it.cell) else it })
+                if (i != pi) page else page.copy(placed = page.placed.map { if (it.item.id == stackId) Placed(member, it.cell) else it })
             }),
         )
     }
@@ -415,7 +415,7 @@ fun Layout.unstack(stackId: String, memberId: String): LayoutResult {
     val replacement: Item = if (rest.size == 1) rest[0] else stack.copy(members = rest, shownIndex = stack.shownIndex.coerceIn(0, rest.size - 1))
     var out = copy(
         pages = pages.mapIndexed { i, page ->
-            if (i != pi) page else Page(page.placed.map { if (it.item.id == stackId) Placed(replacement, it.cell) else it })
+            if (i != pi) page else page.copy(placed = page.placed.map { if (it.item.id == stackId) Placed(replacement, it.cell) else it })
         },
     )
     val (page, cell) = out.firstFreeCell(p.cell.spanX, p.cell.spanY)
@@ -433,7 +433,7 @@ fun Layout.setSpan(itemId: String, spanX: Int, spanY: Int): LayoutResult {
     if (pages[pi].placed.any { it.item.id != itemId && it.cell.overlaps(cell) }) return LayoutResult.Err(LayoutError.Occupied)
     return LayoutResult.Ok(
         copy(pages = pages.mapIndexed { i, page ->
-            if (i != pi) page else Page(page.placed.map { if (it.item.id == itemId) Placed(it.item, cell) else it })
+            if (i != pi) page else page.copy(placed = page.placed.map { if (it.item.id == itemId) Placed(it.item, cell) else it })
         }),
     )
 }
@@ -448,14 +448,14 @@ fun Layout.setWidgetVisibility(itemId: String, v: WidgetVisibility): LayoutResul
         else -> i
     }
     return LayoutResult.Ok(
-        copy(pages = pages.map { page -> Page(page.placed.map { Placed(apply(it.item), it.cell) }) }),
+        copy(pages = pages.map { page -> page.copy(placed = page.placed.map { Placed(apply(it.item), it.cell) }) }),
     )
 }
 
 /** Maps every top-level grid item and stack member through [f]. */
 private fun Layout.mapWidgets(f: (Item) -> Item): Layout = copy(
     pages = pages.map { page ->
-        Page(page.placed.map { p ->
+        page.copy(placed = page.placed.map { p ->
             val item = f(p.item)
             Placed(if (item is StackItem) item.copy(members = item.members.map(f)) else item, p.cell)
         })
