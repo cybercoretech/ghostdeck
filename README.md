@@ -19,6 +19,10 @@ What this branch adds:
 |---|---|---|
 | <img src="docs/screenshots/home-with-widgets.png" width="240" alt="Ghostdeck home with a widget stack, a System tile and a quick note"> | <img src="docs/screenshots/left-panel.png" width="240" alt="Ghostdeck left panel open over home"> | <img src="docs/screenshots/spectral-icons.png" width="240" alt="Ghostdeck home with the Spectral Glass icon style"> |
 
+| Folder rename | Add page | Numeric badges |
+|---|---|---|
+| <img src="docs/screenshots/folder-rename.png" width="240" alt="The rename folder dialog with a new name typed"> | <img src="docs/screenshots/add-page.png" width="240" alt="A new empty page with the edit bar showing Add page and Remove page"> | <img src="docs/screenshots/numeric-badges.png" width="240" alt="A home icon showing a numeric notification badge"> |
+
 ## 🔧 Build and install
 
 Needs JDK 17 and the Android SDK (platform 36, build-tools 36.0.0).
