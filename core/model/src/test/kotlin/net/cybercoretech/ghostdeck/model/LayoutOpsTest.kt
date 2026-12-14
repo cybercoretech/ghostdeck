@@ -342,4 +342,41 @@ class LayoutOpsTest {
         assertEquals("f", r.dock.items[0]?.id)
         assertEquals(listOf("c2"), (r.findItem("f") as FolderItem).children.map { it.id })
     }
+
+    @Test fun addPageAppendsAnExplicitPage() {
+        val l = Layout().addPage()
+        assertEquals(2, l.pages.size)
+        assertTrue(l.pages[1].placed.isEmpty())
+        assertTrue(l.pages[1].addedByUser)
+        assertTrue(!l.pages[0].addedByUser)
+    }
+
+    @Test fun removePageDropsAnEmptyPage() {
+        val l = Layout(pages = listOf(Page(listOf(Placed(app("a"), cell(0, 0)))), Page(addedByUser = true)))
+        val r = ok(l.removePage(1))
+        assertEquals(1, r.pages.size)
+        assertEquals("a", r.pages[0].placed.single().item.id)
+    }
+
+    @Test fun removePageRefusesANonEmptyPage() {
+        val l = Layout(pages = listOf(Page(listOf(Placed(app("a"), cell(0, 0)))), Page()))
+        assertEquals(Err(InvalidTarget), l.removePage(0))
+    }
+
+    @Test fun removePageRefusesTheLastPage() {
+        assertEquals(Err(OutOfBounds), Layout().removePage(0))
+        assertEquals(Err(OutOfBounds), Layout().removePage(5))
+    }
+
+    @Test fun dropEmptyTrailingPagesKeepsAnExplicitPage() {
+        val l = Layout(pages = listOf(Page(listOf(Placed(app("a"), cell(0, 0)))), Page(addedByUser = true)))
+        assertEquals(2, l.dropEmptyTrailingPages().pages.size)
+    }
+
+    @Test fun dropEmptyTrailingPagesStillDropsImplicitOnes() {
+        val l = Layout(pages = listOf(Page(), Page(addedByUser = true), Page()))
+        val r = l.dropEmptyTrailingPages()
+        assertEquals(2, r.pages.size)
+        assertTrue(r.pages[1].addedByUser)
+    }
 }

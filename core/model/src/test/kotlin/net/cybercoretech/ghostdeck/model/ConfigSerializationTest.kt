@@ -99,6 +99,18 @@ class ConfigSerializationTest {
         return out
     }
 
+    @Test fun oldConfigPagesDecodeAsNotExplicit() {
+        val old = """
+        {"schema":1,"activeDeckId":"d1","decks":[{"id":"d1","name":"Home","icon":"h","layout":{
+          "grid":{"cols":5,"rows":6},
+          "pages":[{"placed":[]}],
+          "dock":{"items":[null,null,null,null,null]},
+          "hidden":[]}}]}
+        """.trimIndent()
+        val cfg = GhostdeckJson.decodeFromString<GhostdeckConfig>(old)
+        assertEquals(false, cfg.decks[0].layout.pages[0].addedByUser)
+    }
+
     @Test fun m2PrefsDefaultOffAndRoundTrip() {
         val m1Prefs = """{"iconPack":null,"badges":false,"onboardingDone":true}"""
         val p = GhostdeckJson.decodeFromString<Prefs>(m1Prefs)

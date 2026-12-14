@@ -337,9 +337,20 @@ fun Layout.remapApp(stale: AppKey, replacement: AppKey): Layout {
     return if (stale in renamed.hidden) renamed.copy(hidden = renamed.hidden - stale + replacement) else renamed
 }
 
+/** Appends an empty page the user asked for, marked so empty-page cleanup keeps it. */
+fun Layout.addPage(): Layout = copy(pages = pages + Page(addedByUser = true))
+
+/** Removes empty page [index], never the last page so the layout keeps at least one. */
+fun Layout.removePage(index: Int): LayoutResult {
+    if (index !in pages.indices || pages.size == 1) return LayoutResult.Err(LayoutError.OutOfBounds)
+    if (pages[index].placed.isNotEmpty()) return LayoutResult.Err(LayoutError.InvalidTarget)
+    return LayoutResult.Ok(copy(pages = pages.filterIndexed { i, _ -> i != index }))
+}
+
+/** Drops trailing empty pages, keeping the first page and any page the user added explicitly. */
 fun Layout.dropEmptyTrailingPages(): Layout {
     var end = pages.size
-    while (end > 1 && pages[end - 1].placed.isEmpty()) end--
+    while (end > 1 && pages[end - 1].placed.isEmpty() && !pages[end - 1].addedByUser) end--
     return if (end == pages.size) this else copy(pages = pages.take(end))
 }
 
