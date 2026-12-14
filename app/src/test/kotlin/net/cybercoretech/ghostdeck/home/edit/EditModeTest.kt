@@ -337,6 +337,61 @@ class EditModeTest {
         rule.onAllNodesWithTag("folder-sheet").assertCountEquals(0)
     }
 
+    // ---- App drawer -------------------------------------------------------
+
+    @Test fun swipeUpOnHomeOpensTheDrawer() {
+        show()
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        rule.onNodeWithTag("app-drawer").assertIsDisplayed()
+    }
+
+    @Test fun backClosesTheDrawerBeforeLeavingHome() {
+        show()
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        rule.onNodeWithTag("app-drawer").assertIsDisplayed()
+        pressBack()
+        rule.onAllNodesWithTag("app-drawer").assertCountEquals(0)
+        assertEquals("the first Back only closed the drawer", 0, done)
+    }
+
+    @Test fun swipeUpDoesNotOpenTheDrawerInEditModeOrWithASheet() {
+        val folder = FolderItem("f", "Stuff", listOf(AppItem("fa", key("alpha")), AppItem("fb", key("beta"))))
+        var editing by androidx.compose.runtime.mutableStateOf(true)
+        val pack = ThemeRepository(ctx).load("ghostdeck")
+        rule.setContent {
+            HomeScreen(
+                state = HomeUiState(Layout(pages = listOf(Page(listOf(Placed(folder, cell(0, 0)))))), apps, emptySet(), editing = editing),
+                pack = pack, launcher = launcher, icons = FakeIcons(), homePresses = emptyFlow(),
+                onPageChanged = {}, onSwipeUp = {}, onSwipeDown = {}, widgets = widgetRegistry,
+            )
+        }
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        rule.onAllNodesWithTag("app-drawer").assertCountEquals(0)
+
+        editing = false
+        rule.waitForIdle()
+        rule.onNodeWithText("Stuff").performClick()
+        rule.onNodeWithTag("folder-sheet").assertIsDisplayed()
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        rule.onAllNodesWithTag("app-drawer").assertCountEquals(0)
+
+        // Positive control: once the sheet is gone the same swipe does open it.
+        pressBack()
+        rule.onAllNodesWithTag("folder-sheet").assertCountEquals(0)
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        rule.onNodeWithTag("app-drawer").assertIsDisplayed()
+    }
+
+    @Test fun longPressInTheDrawerDoesNotEnterEditMode() {
+        show()
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        rule.onNodeWithTag("app-drawer").assertIsDisplayed()
+        rule.onNodeWithTag("app-drawer").performTouchInput { down(Offset(width * 0.5f, height * 0.05f)) }
+        rule.mainClock.advanceTimeBy(800)
+        rule.onNodeWithTag("app-drawer").performTouchInput { up() }
+        assertEquals(0, editTriggered)
+    }
+
     @Test fun folderMenuRenamesTheFolder() {
         val folder = FolderItem("f", "Stuff", listOf(AppItem("fa", key("alpha")), AppItem("fb", key("beta"))))
         val folderLayout = Layout(pages = listOf(Page(listOf(Placed(folder, cell(0, 0))))))

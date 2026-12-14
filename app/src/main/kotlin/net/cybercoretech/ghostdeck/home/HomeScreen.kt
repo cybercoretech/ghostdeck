@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.Flow
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.layout.onSizeChanged
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -93,6 +94,7 @@ import net.cybercoretech.ghostdeck.home.edit.EditSession
 import net.cybercoretech.ghostdeck.home.edit.ItemMenu
 import net.cybercoretech.ghostdeck.home.edit.MIN_TOUCH
 import net.cybercoretech.ghostdeck.home.edit.editGestures
+import net.cybercoretech.ghostdeck.home.drawer.AppDrawer
 import net.cybercoretech.ghostdeck.model.AppItem
 import net.cybercoretech.ghostdeck.model.AppKey
 import net.cybercoretech.ghostdeck.model.ItemIds
@@ -186,6 +188,7 @@ fun HomeScreen(
         var showWidgetPicker by remember { mutableStateOf(false) }
         var rootWidth by remember { mutableIntStateOf(0) }
         var panelOpen by remember { mutableStateOf(false) }
+        var drawerOpen by rememberSaveable { mutableStateOf(false) }
         val panelEnabled = state.prefs.leftPanel && !state.editing
         if (!panelEnabled && panelOpen) panelOpen = false
 
@@ -235,8 +238,8 @@ fun HomeScreen(
         }
         val callbacks = rememberUpdatedState(
             EditCallbacks(
-                enabled = menu == null && !showPicker && !showWidgetPicker && !panelOpen && openFolderId == null && renaming == null,
-                allowEmptyLongPress = menu == null && !showPicker && !showWidgetPicker && openFolderId == null && !panelOpen,
+                enabled = menu == null && !showPicker && !showWidgetPicker && !panelOpen && openFolderId == null && renaming == null && !drawerOpen,
+                allowEmptyLongPress = menu == null && !showPicker && !showWidgetPicker && openFolderId == null && !panelOpen && !drawerOpen,
                 grid = state.layout.grid,
                 fineByDefault = state.prefs.fineGrid,
                 resolve = { state.layout.findItem(it) },
@@ -284,6 +287,7 @@ fun HomeScreen(
                 showPicker = false
                 showWidgetPicker = false
                 panelOpen = false
+                drawerOpen = false
                 if (latestEditing) latestDoneEditing()
                 if (latestReduceMotion) pagerState.scrollToPage(0) else pagerState.animateScrollToPage(0)
             }
@@ -297,9 +301,10 @@ fun HomeScreen(
                 if (latestReduceMotion) pagerState.scrollToPage(target) else pagerState.animateScrollToPage(target)
             }
         }
-        // Back closes the topmost layer: rename dialog, item menu, picker, folder sheet, then edit mode.
-        BackHandler(enabled = renaming != null || menu != null || showPicker || showWidgetPicker || openFolderId != null || state.editing) {
+        // Back closes the topmost layer: app drawer, rename dialog, item menu, picker, folder sheet, then edit mode.
+        BackHandler(enabled = drawerOpen || renaming != null || menu != null || showPicker || showWidgetPicker || openFolderId != null || state.editing) {
             when {
+                drawerOpen -> drawerOpen = false
                 renaming != null -> renaming = null
                 menu != null -> menu = null
                 showPicker -> showPicker = false
@@ -370,7 +375,11 @@ fun HomeScreen(
                 detectVerticalDragGestures(
                     onDragStart = { total = 0f },
                     onDragEnd = {
-                        if (total <= -thresholdPx) onSwipeUp() else if (total >= thresholdPx) onSwipeDown()
+                        if (total <= -thresholdPx) {
+                            // Nothing else open: the upward page swipe is the drawer's gesture.
+                            if (!latestEditing && menu == null && !showPicker && !showWidgetPicker && openFolderId == null) drawerOpen = true
+                            onSwipeUp()
+                        } else if (total >= thresholdPx) onSwipeDown()
                     },
                 ) { change, dy ->
                     total += dy
@@ -406,6 +415,16 @@ fun HomeScreen(
                 }
                 if (pageCount > 1) PageDots(pagerState, pageCount, tokens)
                 Dock(state.layout.dock, env)
+            }
+            if (drawerOpen) {
+                AppDrawer(
+                    apps = remember(state.apps, state.unavailableUsers) { CatalogState(state.apps, state.unavailableUsers).visibleApps() },
+                    hidden = state.layout.hidden,
+                    env = env,
+                    onLaunch = { launcher.launch(it.key, null) },
+                    onLongPress = {},
+                    onClose = { drawerOpen = false },
+                )
             }
             state.loadIssue?.let { LoadIssueBanner(it, onDismissIssue, Modifier.align(Alignment.TopCenter)) }
             (openFolderId?.let { state.layout.findItem(it) } as? FolderItem)?.let { folder ->
