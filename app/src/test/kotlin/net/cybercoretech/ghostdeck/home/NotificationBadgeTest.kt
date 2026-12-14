@@ -26,4 +26,12 @@ class NotificationBadgeTest {
     @Test fun offTalkBackIsNull() {
         assertNull(badgeTalkBack("Gmail", BadgeStyle.OFF, 5))
     }
+
+    @Test fun countTagKeepsTheBadgeOrder() {
+        assertEquals("badge-count-ia", countTag("badge-ia"))
+    }
+
+    @Test fun countTagAppendsForOtherPrefixes() {
+        assertEquals("drawer-badge-com.foo-0-count", countTag("drawer-badge-com.foo-0"))
+    }
 }

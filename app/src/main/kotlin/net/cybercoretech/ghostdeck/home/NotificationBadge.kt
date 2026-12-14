@@ -38,13 +38,12 @@ const val MAX_BADGE = 99
 internal fun badgeText(count: Int): String = if (count > MAX_BADGE) "99+" else "$count"
 
 /**
- * The count's tag, beside the badge's: "badge-ia" -> "badge-count-ia", so a badge keeps the tags it
- * had before it was shared.
+ * The count's tag, beside the badge's. A "badge-" tag keeps the order it had before the badge was
+ * shared ("badge-ia" -> "badge-count-ia"); any other tag appends the suffix ("drawer-ia" ->
+ * "drawer-ia-count").
  */
-private fun countTag(tag: String): String {
-    val dash = tag.indexOf('-')
-    return if (dash < 0) "$tag-count" else "${tag.take(dash)}-count-${tag.drop(dash + 1)}"
-}
+internal fun countTag(tag: String): String =
+    if (tag.startsWith("badge-")) "badge-count-" + tag.removePrefix("badge-") else "$tag-count"
 
 /**
  * What a screen reader says for [label] with a badge of [style] and [count], or null when no badge
@@ -59,7 +58,7 @@ internal fun badgeTalkBack(label: String, style: BadgeStyle, count: Int): String
 /**
  * The badge drawn at a tile's top end: a dot for [BadgeStyle.DOT], a capped count pill for
  * [BadgeStyle.NUMERIC]. Draws nothing when the style is off or there is no count. [tag] names the
- * badge; its count text is tagged "$tag-count".
+ * badge; its count text is tagged "badge-count-…" for a "badge-…" tag, otherwise "$tag-count".
  */
 @Composable
 fun NotificationBadge(style: BadgeStyle, count: Int, iconSize: Dp, tag: String, modifier: Modifier = Modifier) {
