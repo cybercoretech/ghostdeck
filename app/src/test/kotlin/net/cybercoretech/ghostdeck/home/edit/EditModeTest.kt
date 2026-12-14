@@ -415,6 +415,34 @@ class EditModeTest {
         assertEquals("the drawer owns its touch surface", 0, swipeDowns)
     }
 
+    @Test fun drawerLongPressOpensTheItemMenuForThatApp() {
+        val slack = key("slack")
+        // The home tile carries a custom label: the menu must show the drawer app's catalog label, not this one.
+        show(
+            layout = Layout(pages = listOf(Page(listOf(Placed(AppItem("a", slack, customLabel = "Home Slack"), cell(0, 0)))))),
+            apps = mapOf(slack to AppEntry(slack, "Slack", ProfileKind.PERSONAL)),
+        )
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        rule.onNodeWithTag("app-drawer").assertIsDisplayed()
+        longPressAndDrag("drawer-app-com.slack-0", null)
+        rule.onNodeWithTag("item-menu").assertIsDisplayed()
+        rule.onNodeWithTag("item-menu-title", useUnmergedTree = true).assertTextEquals("Slack")
+    }
+
+    @Test fun menuCloseKeepsTheDrawerOpen() {
+        val slack = key("slack")
+        show(
+            layout = Layout(pages = listOf(Page(listOf(Placed(AppItem("a", slack), cell(0, 0)))))),
+            apps = mapOf(slack to AppEntry(slack, "Slack", ProfileKind.PERSONAL)),
+        )
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        longPressAndDrag("drawer-app-com.slack-0", null)
+        rule.onNodeWithTag("item-menu").assertIsDisplayed()
+        pressBack()
+        rule.onAllNodesWithTag("item-menu").assertCountEquals(0)
+        rule.onNodeWithTag("app-drawer").assertIsDisplayed()
+    }
+
     @Test fun folderMenuRenamesTheFolder() {
         val folder = FolderItem("f", "Stuff", listOf(AppItem("fa", key("alpha")), AppItem("fb", key("beta"))))
         val folderLayout = Layout(pages = listOf(Page(listOf(Placed(folder, cell(0, 0))))))

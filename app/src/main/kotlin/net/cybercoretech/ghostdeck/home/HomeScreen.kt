@@ -137,7 +137,11 @@ private const val EDGE_DP = 40
 private const val EDGE_TICK_MS = 100L
 private const val EDGE_HOLD_MS = 500L
 
-private data class MenuTarget(val itemId: String)
+/** What the item menu is open on: a home item (looked up in the layout) or a drawer app (which is not in it). */
+private sealed interface MenuTarget {
+    data class Home(val itemId: String) : MenuTarget
+    data class Drawer(val item: Item) : MenuTarget
+}
 
 /**
  * The home screen. It paints no opaque ground: the window shows the wallpaper and the orbs sit translucently over it.
@@ -243,7 +247,7 @@ fun HomeScreen(
                 grid = state.layout.grid,
                 fineByDefault = state.prefs.fineGrid,
                 resolve = { state.layout.findItem(it) },
-                onItemLongPress = { menu = MenuTarget(it.id) },
+                onItemLongPress = { menu = MenuTarget.Home(it.id) },
                 onDragStart = {
                     menu = null
                     openFolderId = null
@@ -301,12 +305,12 @@ fun HomeScreen(
                 if (latestReduceMotion) pagerState.scrollToPage(target) else pagerState.animateScrollToPage(target)
             }
         }
-        // Back closes the topmost layer: app drawer, rename dialog, item menu, picker, folder sheet, then edit mode.
+        // Back closes the topmost layer: item menu, app drawer, rename dialog, picker, folder sheet, then edit mode.
         BackHandler(enabled = drawerOpen || renaming != null || menu != null || showPicker || showWidgetPicker || openFolderId != null || state.editing) {
             when {
+                menu != null -> menu = null
                 drawerOpen -> drawerOpen = false
                 renaming != null -> renaming = null
-                menu != null -> menu = null
                 showPicker -> showPicker = false
                 showWidgetPicker -> showWidgetPicker = false
                 openFolderId != null -> openFolderId = null
@@ -341,7 +345,7 @@ fun HomeScreen(
                 apps = state.apps, unavailableUsers = state.unavailableUsers, profiles = state.profiles, swipeMarks = state.prefs.swipeMarks, gridBounds = state.prefs.debugGridBounds, badges = state.badges,
                 badgeStyle = state.prefs.badgeStyle,
                 launcher = launcher, icons = icons,
-                openFolder = { openFolderId = it.id }, showShortcuts = { menu = MenuTarget(it.id) },
+                openFolder = { openFolderId = it.id }, showShortcuts = { menu = MenuTarget.Home(it.id) },
                 geometry = session.geometry, draggingId = draggingId,
                 shownTiles = shownTiles, onTileComposed = onTileComposed,
                 widgets = registry, editing = state.editing, reduceMotion = reduceMotion,
@@ -426,8 +430,9 @@ fun HomeScreen(
                     hidden = state.layout.hidden,
                     env = env,
                     onLaunch = { launcher.launch(it.key, null) },
-                    onLongPress = {},
+                    onLongPress = { menu = MenuTarget.Drawer(AppItem(ItemIds.new(), it.key)) },
                     onClose = { drawerOpen = false },
+                    backEnabled = menu == null,
                 )
             }
             state.loadIssue?.let { LoadIssueBanner(it, onDismissIssue, Modifier.align(Alignment.TopCenter)) }
@@ -441,7 +446,10 @@ fun HomeScreen(
                 )
             }
             menu?.let { target ->
-                val item = state.layout.findItem(target.itemId)
+                val item = when (target) {
+                    is MenuTarget.Home -> state.layout.findItem(target.itemId)
+                    is MenuTarget.Drawer -> target.item
+                }
                 if (item == null) {
                     LaunchedEffect(target) { menu = null }
                 } else {

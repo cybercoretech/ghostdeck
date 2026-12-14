@@ -126,7 +126,8 @@ private fun List<DrawerRow>.indexOfSection(letter: String): Int =
 /**
  * The full-screen app drawer: a search field, an A-Z grid of [apps] (minus [hidden]) and a right-edge
  * letter strip that jumps to a section. Tiles launch through [onLaunch] and long-press through
- * [onLongPress]; a tap on empty space or Back calls [onClose].
+ * [onLongPress]; a tap on empty space or Back calls [onClose]. [backEnabled] is false while a layer
+ * above the drawer (the item menu) owns Back.
  */
 @Composable
 fun AppDrawer(
@@ -136,13 +137,14 @@ fun AppDrawer(
     onLaunch: (AppEntry) -> Unit,
     onLongPress: (AppEntry) -> Unit,
     onClose: () -> Unit,
+    backEnabled: Boolean = true,
 ) {
     val tokens = LocalTokens.current
     var query by rememberSaveable { mutableStateOf("") }
     val shown = remember(apps, hidden) { apps.filter { it.key !in hidden } }
     val rows = remember(shown, query) { drawerRows(shown, query) }
     val gridState = rememberLazyGridState()
-    BackHandler { onClose() }
+    BackHandler(enabled = backEnabled) { onClose() }
     // Typing can shrink the list under the scroll position: go back to the top instead of past the end.
     LaunchedEffect(rows.size) {
         if (rows.isNotEmpty() && gridState.firstVisibleItemIndex > rows.lastIndex) gridState.scrollToItem(0)
