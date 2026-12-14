@@ -391,7 +391,7 @@ fun HomeScreen(
                             pagerState.animateScrollToPage(layoutPageCount)
                         }
                     },
-                    onRemovePage = if (state.layout.pages.size > 1 && state.layout.pages[pagerState.currentPage].placed.isEmpty()) {
+                    onRemovePage = if (state.layout.pages.size > 1 && state.layout.pages.getOrNull(pagerState.currentPage)?.placed?.isEmpty() == true) {
                         { onLayoutChange { l -> (l.removePage(pagerState.currentPage) as? LayoutResult.Ok)?.layout ?: l } }
                     } else null,
                 )

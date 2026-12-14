@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import net.cybercoretech.ghostdeck.model.FolderItem
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -170,6 +171,22 @@ class EditModeTest {
         rule.waitForIdle()
         assertEquals(1, hosted.layout.pages.size)
         rule.onAllNodesWithTag("edit-remove-page").assertCountEquals(0)
+    }
+
+    @Test fun removePageIsHiddenWhileDraggingOnTheExtraPage() {
+        val two = Layout(pages = listOf(layout.pages[0], Page()))
+        showEditable(two)
+        val start = rule.onNodeWithTag("item-a").fetchSemanticsNode().boundsInRoot.center
+        rule.onRoot().performTouchInput { down(start) }
+        rule.mainClock.advanceTimeBy(800)
+        rule.onRoot().performTouchInput { moveTo(start + Offset(30f, 0f)) }
+        // Hold at the right edge: the drag auto-scrolls to the empty page, then to the extra drop page.
+        rule.onRoot().performTouchInput { moveTo(Offset(width - 4f, start.y)) }
+        rule.mainClock.advanceTimeBy(700)
+        rule.onNodeWithTag("edit-remove-page").assertIsDisplayed()
+        rule.mainClock.advanceTimeBy(700)
+        rule.onAllNodesWithTag("edit-remove-page").assertCountEquals(0)
+        rule.onRoot().performTouchInput { up() }
     }
 
     @Test fun addAppsOpensThePicker() {
