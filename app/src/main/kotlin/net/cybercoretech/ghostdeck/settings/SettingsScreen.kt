@@ -90,6 +90,7 @@ fun SettingsScreen(
     onDockSlots: ((Int) -> Int) -> Unit,
     onUnhide: (AppKey) -> Unit,
     onOpenNotificationAccess: () -> Unit,
+    onWallpaper: () -> Unit,
     onLabsUnlocked: () -> Unit,
     onExportDiagnostics: () -> Unit,
     onClose: () -> Unit,
@@ -124,6 +125,7 @@ fun SettingsScreen(
                     else -> MainPage(
                         themes, iconPacks, prefs, layout, apps, notificationAccessGranted,
                         onPrefs, onGrid, onDockSlots, onUnhide, onOpenNotificationAccess,
+                        onWallpaper = onWallpaper,
                         onAbout = { page = PAGE_ABOUT }, onLabs = { page = PAGE_LABS },
                     )
                 }
@@ -146,11 +148,15 @@ private fun MainPage(
     onDockSlots: ((Int) -> Int) -> Unit,
     onUnhide: (AppKey) -> Unit,
     onOpenNotificationAccess: () -> Unit,
+    onWallpaper: () -> Unit,
     onAbout: () -> Unit,
     onLabs: () -> Unit,
 ) {
     SectionTitle("Theme")
     themes.forEach { p -> ThemeOption(p, selected = p.id == prefs.themePack) { onPrefs { it.copy(themePack = p.id) } } }
+
+    SectionTitle("Appearance")
+    NavRow("Wallpaper", "setting-wallpaper", onWallpaper)
 
     SectionTitle("Home")
     ToggleRow("Fine positioning", "Place icons on half-cell steps. Long-press still snaps to whole cells when off.", prefs.fineGrid, "setting-fine-grid") {

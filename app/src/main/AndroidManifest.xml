@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Next event tile: requested at runtime only when the user adds that tile, never up front. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Settings > Wallpaper: normal permission (no prompt), used only when the owner picks an image. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
     <!-- Package visibility for resolving the default dialer, SMS, browser and camera apps. -->
     <queries>

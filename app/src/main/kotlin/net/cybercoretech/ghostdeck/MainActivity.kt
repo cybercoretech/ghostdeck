@@ -21,6 +21,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,16 +37,21 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import net.cybercoretech.ghostdeck.badges.BadgeListenerService
 import net.cybercoretech.ghostdeck.edit.setHidden
 import net.cybercoretech.ghostdeck.home.HomeScreen
@@ -68,8 +74,12 @@ import net.cybercoretech.ghostdeck.platform.expandNotificationShade
 import net.cybercoretech.ghostdeck.settings.HomeSettingsHost
 import net.cybercoretech.ghostdeck.settings.LabsUnlock
 import net.cybercoretech.ghostdeck.settings.SettingsScreen
+import net.cybercoretech.ghostdeck.settings.WallpaperDialog
+import net.cybercoretech.ghostdeck.settings.decodeWallpaperPreview
+import net.cybercoretech.ghostdeck.settings.setWallpaper
 import androidx.compose.ui.semantics.semantics
 import net.cybercoretech.ghostdeck.settings.diagnosticsText
+import net.cybercoretech.ghostdeck.ui.theme.GhostdeckTheme
 import net.cybercoretech.ghostdeck.ui.theme.LocalMotionProbe
 import net.cybercoretech.ghostdeck.ui.theme.LocalMotionPolicy
 import net.cybercoretech.ghostdeck.ui.theme.rememberMotionPolicy
@@ -373,25 +383,62 @@ class MainActivity : ComponentActivity() {
                     }
                     }, settings = {
                         val iconPacks = remember { container.iconPacks.installed() }
-                        SettingsScreen(
-                            pack = pack,
-                            themes = themes.available(),
-                            iconPacks = iconPacks,
-                            prefs = state.prefs,
-                            layout = state.layout,
-                            apps = state.apps,
-                            versionName = remember { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() },
-                            notificationAccessGranted = notificationAccess,
-                            labsUnlock = labsUnlock,
-                            onPrefs = viewModel::updatePrefs,
-                            onGrid = { f -> viewModel.resizeGrid(f) },
-                            onDockSlots = { f -> viewModel.resizeDock(f) },
-                            onUnhide = { k -> viewModel.updateLayout { it.setHidden(k, false) } },
-                            onOpenNotificationAccess = ::openNotificationAccess,
-                            onLabsUnlocked = ::unlockLabs,
-                            onExportDiagnostics = { diagnosticsExport.launch("ghostdeck-diagnostics.txt") },
-                            onClose = ::closeSettings,
-                        )
+                        // The picked image stays local: the document picker hands over a URI and nothing is uploaded.
+                        var wallpaperUri by remember { mutableStateOf<Uri?>(null) }
+                        var wallpaperPreview by remember { mutableStateOf<ImageBitmap?>(null) }
+                        var wallpaperDialog by remember { mutableStateOf(false) }
+                        val scope = rememberCoroutineScope()
+                        val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                            if (uri != null) {
+                                wallpaperUri = uri
+                                wallpaperPreview = null
+                                wallpaperDialog = true
+                                // Decoded off the main thread, sampled down: a huge photo never blocks or exhausts memory.
+                                scope.launch {
+                                    wallpaperPreview = withContext(Dispatchers.IO) { decodeWallpaperPreview(this@MainActivity, uri) }
+                                }
+                            }
+                        }
+                        Box(Modifier.fillMaxSize()) {
+                            SettingsScreen(
+                                pack = pack,
+                                themes = themes.available(),
+                                iconPacks = iconPacks,
+                                prefs = state.prefs,
+                                layout = state.layout,
+                                apps = state.apps,
+                                versionName = remember { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() },
+                                notificationAccessGranted = notificationAccess,
+                                labsUnlock = labsUnlock,
+                                onPrefs = viewModel::updatePrefs,
+                                onGrid = { f -> viewModel.resizeGrid(f) },
+                                onDockSlots = { f -> viewModel.resizeDock(f) },
+                                onUnhide = { k -> viewModel.updateLayout { it.setHidden(k, false) } },
+                                onOpenNotificationAccess = ::openNotificationAccess,
+                                onWallpaper = { wallpaperPicker.launch(arrayOf("image/*")) },
+                                onLabsUnlocked = ::unlockLabs,
+                                onExportDiagnostics = { diagnosticsExport.launch("ghostdeck-diagnostics.txt") },
+                                onClose = ::closeSettings,
+                            )
+                            // Its own theme: the dialog is a sibling of SettingsScreen, outside its theme scope.
+                            if (wallpaperDialog) GhostdeckTheme(pack) {
+                                WallpaperDialog(
+                                    preview = wallpaperPreview,
+                                    onSet = { flags ->
+                                        wallpaperDialog = false
+                                        wallpaperUri?.let { uri ->
+                                            // Writing on IO; the toast reports success, a partial result, or the error.
+                                            scope.launch {
+                                                val result = withContext(Dispatchers.IO) { setWallpaper(this@MainActivity, uri, flags) }
+                                                val message = result.fold(onSuccess = { "Wallpaper set" }, onFailure = { it.message ?: "Couldn't set wallpaper" })
+                                                Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    },
+                                    onDismiss = { wallpaperDialog = false },
+                                )
+                            }
+                        }
                     })
                 }
             } }

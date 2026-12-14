@@ -62,7 +62,7 @@ class HomeSettingsHostTest {
                         pack = pack, themes = themes.available(), iconPacks = emptyList(), prefs = net.cybercoretech.ghostdeck.model.Prefs(),
                         layout = layout, apps = apps, versionName = "1", notificationAccessGranted = false,
                         labsUnlock = LabsUnlock { 0L }, onPrefs = {}, onGrid = {}, onDockSlots = {}, onUnhide = {},
-                        onOpenNotificationAccess = {}, onLabsUnlocked = {}, onExportDiagnostics = {}, onClose = {},
+                        onOpenNotificationAccess = {}, onWallpaper = {}, onLabsUnlocked = {}, onExportDiagnostics = {}, onClose = {},
                     )
                 },
             )

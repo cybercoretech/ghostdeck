@@ -53,6 +53,7 @@ class SettingsScreenTest {
     private val gridRequests = mutableListOf<GridSize>()
     private val dockRequests = mutableListOf<Int>()
     private var accessOpened = 0
+    private var wallpaperOpened = 0
     /** When false, requests are recorded but the layout isn't updated: the save round-trip hasn't come back yet. */
     private var applyGrid = true
     /** The grid as the view model's config holds it; transforms apply to this, as HomeViewModel does. */
@@ -83,6 +84,7 @@ class SettingsScreenTest {
                 },
                 onUnhide = { key -> layout = layout.copy(hidden = layout.hidden - key) },
                 onOpenNotificationAccess = { accessOpened++ },
+                onWallpaper = { wallpaperOpened++ },
                 onLabsUnlocked = { prefs = prefs.copy(labsUnlocked = true) },
                 onExportDiagnostics = {},
                 onClose = {},
@@ -150,6 +152,12 @@ class SettingsScreenTest {
         click("setting-badges-numeric")
         assertEquals(0, accessOpened)
         assertEquals(BadgeStyle.NUMERIC, prefs.badgeStyle)
+    }
+
+    @Test fun wallpaperRowCallsBack() {
+        show()
+        click("setting-wallpaper")
+        assertEquals(1, wallpaperOpened)
     }
 
     @Test fun iconStyleRadioWritesPref() {

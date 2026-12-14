@@ -27,6 +27,12 @@ class ManifestPrivacyTest {
         assertEquals(0, ctx.applicationInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP)
     }
 
+    @Test fun setWallpaperPermissionIsDeclared() {
+        val info = ctx.packageManager.getPackageInfo(ctx.packageName, PackageManager.GET_PERMISSIONS)
+        // Normal permission (granted at install): only used when the owner picks an image from Settings.
+        assertTrue(info.requestedPermissions.orEmpty().contains(Manifest.permission.SET_WALLPAPER))
+    }
+
     @Test fun widgetPermissionsAreDeclared() {
         val info = ctx.packageManager.getPackageInfo(ctx.packageName, PackageManager.GET_PERMISSIONS)
         val requested = info.requestedPermissions.orEmpty().toSet()
