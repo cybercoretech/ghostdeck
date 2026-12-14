@@ -2,8 +2,9 @@ package net.cybercoretech.ghostdeck.home.drawer
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,6 +42,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.Normalizer
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import net.cybercoretech.ghostdeck.badges.BadgeCounts
 import net.cybercoretech.ghostdeck.catalog.AppEntry
@@ -64,7 +68,8 @@ import net.cybercoretech.ghostdeck.ui.theme.LocalTokens
 
 private val TILE_ICON = 44.dp
 private val TILE_MIN_HEIGHT = 84.dp
-private val LETTER_STRIP_WIDTH = 18.dp
+/** Wide enough to be a real touch target: the strip is the only fast-scroll affordance. */
+private val LETTER_STRIP_WIDTH = 48.dp
 private const val OTHER_LETTER = "…"
 private val LETTERS: List<String> = ('A'..'Z').map(Char::toString)
 
@@ -85,6 +90,16 @@ internal fun sectionLetter(label: String): String {
         .firstOrNull { Character.getType(it.code) != Character.NON_SPACING_MARK.toInt() } ?: return OTHER_LETTER
     val upper = base.uppercaseChar()
     return if (upper.isLetter()) upper.toString() else OTHER_LETTER
+}
+
+/**
+ * The letter a scrub at [y] (in px, from the strip's top) selects in a strip [height] px tall:
+ * [y] is mapped across the 26 letters and clamped to the ends.
+ */
+internal fun letterAt(y: Float, height: Float): String {
+    if (height <= 0f) return LETTERS.first()
+    val index = ((y / height) * LETTERS.size).toInt().coerceIn(0, LETTERS.lastIndex)
+    return LETTERS[index]
 }
 
 /**
@@ -127,7 +142,6 @@ fun AppDrawer(
     val shown = remember(apps, hidden) { apps.filter { it.key !in hidden } }
     val rows = remember(shown, query) { drawerRows(shown, query) }
     val gridState = rememberLazyGridState()
-    val scope = rememberCoroutineScope()
     BackHandler { onClose() }
     // Typing can shrink the list under the scroll position: go back to the top instead of past the end.
     LaunchedEffect(rows.size) {
@@ -159,23 +173,22 @@ fun AppDrawer(
                         }
                     }
                 }
-                Column(
-                    Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    // Each letter gets an equal slot: on a short screen 26 fixed-height rows would overflow
-                    // and the last letters would be measured to nothing.
-                    LETTERS.forEach { letter ->
-                        Box(
-                            Modifier.weight(1f).width(LETTER_STRIP_WIDTH).testTag("drawer-letter-$letter")
-                                .clickable {
-                                    val index = rows.indexOfSection(letter)
-                                    if (index >= 0) scope.launch { gridState.animateScrollToItem(index) }
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(letter, color = tokens.muted, fontFamily = GhostdeckFonts.mono, fontSize = 10.sp)
-                        }
+                var scrubLetter by remember { mutableStateOf<String?>(null) }
+                LetterStrip(
+                    Modifier.align(Alignment.CenterEnd),
+                    rows = rows,
+                    gridState = gridState,
+                    scrubLetter = scrubLetter,
+                    onScrub = { scrubLetter = it },
+                )
+                // The letter the finger is on, so a scrub across a 48 dp strip stays legible.
+                scrubLetter?.let { letter ->
+                    Box(
+                        Modifier.align(Alignment.Center).size(72.dp)
+                            .background(tokens.glass.copy(alpha = tokens.glassAlpha), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(letter, color = tokens.accent, fontFamily = GhostdeckFonts.display, fontWeight = FontWeight.Bold, fontSize = 30.sp)
                     }
                 }
             }
@@ -200,6 +213,72 @@ private fun DrawerSearch(query: String, onChange: (String) -> Unit) {
             }
         },
     )
+}
+
+/**
+ * The right-edge fast-scroll strip. The whole 48 dp column is one scrub area: pressing or dragging
+ * maps the finger's Y to a letter and jumps there (a no-op for a letter with no section), and the
+ * letter under the finger is reported through [onScrub] so the drawer can show it. Each letter keeps
+ * its own tag and a TalkBack click action, so the strip stays usable without a precise touch.
+ */
+@Composable
+private fun LetterStrip(
+    modifier: Modifier,
+    rows: List<DrawerRow>,
+    gridState: LazyGridState,
+    scrubLetter: String?,
+    onScrub: (String?) -> Unit,
+) {
+    val tokens = LocalTokens.current
+    val scope = rememberCoroutineScope()
+    var jump by remember { mutableStateOf<Job?>(null) }
+    fun jumpTo(letter: String) {
+        val index = rows.indexOfSection(letter)
+        if (index < 0) return
+        // A fast scrub changes letter many times: the newest jump wins over the one still gliding.
+        jump?.cancel()
+        jump = scope.launch { gridState.animateScrollToItem(index) }
+    }
+    Column(
+        modifier.width(LETTER_STRIP_WIDTH).fillMaxHeight().padding(vertical = 8.dp)
+            .pointerInput(rows) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var letter = letterAt(down.position.y, size.height.toFloat())
+                    onScrub(letter)
+                    jumpTo(letter)
+                    down.consume()
+                    while (true) {
+                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        val next = letterAt(change.position.y, size.height.toFloat())
+                        if (next != letter) {
+                            letter = next
+                            onScrub(next)
+                            jumpTo(next)
+                        }
+                        change.consume()
+                    }
+                    onScrub(null)
+                }
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // Each letter gets an equal slot: 26 fixed-height rows would overflow a short screen.
+        LETTERS.forEach { letter ->
+            Box(
+                Modifier.weight(1f).width(LETTER_STRIP_WIDTH).testTag("drawer-letter-$letter")
+                    .semantics(mergeDescendants = true) { onClick(label = "Jump to $letter") { jumpTo(letter); true } },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    letter,
+                    color = if (scrubLetter == letter) tokens.accent else tokens.muted,
+                    fontFamily = GhostdeckFonts.mono, fontSize = 10.sp,
+                )
+            }
+        }
+    }
 }
 
 @Composable

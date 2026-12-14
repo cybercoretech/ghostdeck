@@ -106,6 +106,16 @@ class AppDrawerTest {
         assertEquals(1, rows.count { it is DrawerRow.Header })
     }
 
+    @Test fun scrubMapsVerticalPositionToALetter() {
+        assertEquals("A", letterAt(0f, 260f))
+        assertEquals("N", letterAt(130f, 260f))
+        assertEquals("Z", letterAt(259f, 260f))
+        // Outside the strip clamps to its ends; a zero height still yields a letter.
+        assertEquals("A", letterAt(-10f, 260f))
+        assertEquals("Z", letterAt(400f, 260f))
+        assertEquals("A", letterAt(10f, 0f))
+    }
+
     @Test fun searchFiltersAndDropsHeaders() {
         val apps = listOf(entry("Alpha"), entry("Banana"), entry("Bandana"))
         val rows = drawerRows(apps, "BAN")
