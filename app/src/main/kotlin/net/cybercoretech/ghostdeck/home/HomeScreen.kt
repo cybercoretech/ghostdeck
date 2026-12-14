@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -69,6 +70,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.layout.onSizeChanged
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.cybercoretech.ghostdeck.catalog.CatalogState
 import net.cybercoretech.ghostdeck.edit.DragSource
@@ -99,7 +102,9 @@ import net.cybercoretech.ghostdeck.model.Page
 import net.cybercoretech.ghostdeck.model.ShortcutItem
 import net.cybercoretech.ghostdeck.model.StackItem
 import net.cybercoretech.ghostdeck.model.TileItem
+import net.cybercoretech.ghostdeck.model.addPage
 import net.cybercoretech.ghostdeck.model.remove
+import net.cybercoretech.ghostdeck.model.removePage
 import net.cybercoretech.ghostdeck.model.renameFolder
 import net.cybercoretech.ghostdeck.model.setSpan
 import net.cybercoretech.ghostdeck.model.setStackShown
@@ -172,6 +177,7 @@ fun HomeScreen(
         val tokens = LocalTokens.current
         val reduceMotion = LocalMotionPolicy.current.reduceMotion
         val layoutPageCount = state.layout.pages.size.coerceAtLeast(1)
+        val scope = rememberCoroutineScope()
         var openFolderId by remember { mutableStateOf<String?>(null) }
         var menu by remember { mutableStateOf<MenuTarget?>(null) }
         var renaming by remember { mutableStateOf<FolderItem?>(null) }
@@ -371,7 +377,24 @@ fun HomeScreen(
         ) {
             AmbientOrbs(Modifier.fillMaxSize())
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)) {
-                if (state.editing) EditBar(session, onAddApps = { showPicker = true }, onAddWidgets = { showWidgetPicker = true }, onDone = onDoneEditing, onSettings = onOpenSettings)
+                if (state.editing) EditBar(
+                    session,
+                    onAddApps = { showPicker = true },
+                    onAddWidgets = { showWidgetPicker = true },
+                    onDone = onDoneEditing,
+                    onSettings = onOpenSettings,
+                    onAddPage = {
+                        onLayoutChange { it.addPage() }
+                        scope.launch {
+                            // The pager follows the layout on the next recomposition; scrolling before that clamps to the last page.
+                            snapshotFlow { pagerState.pageCount }.first { it > layoutPageCount }
+                            pagerState.animateScrollToPage(layoutPageCount)
+                        }
+                    },
+                    onRemovePage = if (state.layout.pages.size > 1 && state.layout.pages[pagerState.currentPage].placed.isEmpty()) {
+                        { onLayoutChange { l -> (l.removePage(pagerState.currentPage) as? LayoutResult.Ok)?.layout ?: l } }
+                    } else null,
+                )
                 HorizontalPager(pagerState, Modifier.weight(1f).fillMaxWidth()) { page ->
                     val shown = state.layout.pages.getOrNull(page) ?: Page().takeIf { page == layoutPageCount }
                     // Read here, so a page change recomposes only the pages, not the whole screen.

@@ -85,6 +85,24 @@ class EditModeTest {
         r.register(StackItem::class, renderer)
     }
 
+    private val pageChanges = mutableListOf<Int>()
+    private var hosted by androidx.compose.runtime.mutableStateOf(HomeUiState(Layout(), emptyMap(), emptySet()))
+
+    /** Like [show], but layout edits are applied back into the state and page changes are recorded. */
+    private fun showEditable(layout: Layout, currentPage: Int = 0) {
+        hosted = HomeUiState(layout, apps, emptySet(), currentPage = currentPage, editing = true)
+        val pack = ThemeRepository(ctx).load("ghostdeck")
+        rule.setContent {
+            HomeScreen(
+                state = hosted,
+                pack = pack, launcher = launcher, icons = FakeIcons(), homePresses = emptyFlow(),
+                onPageChanged = { pageChanges += it; hosted = hosted.copy(currentPage = it) }, onSwipeUp = {}, onSwipeDown = {},
+                onLayoutChange = { transform -> hosted = hosted.copy(layout = transform(hosted.layout)) },
+                widgets = widgetRegistry,
+            )
+        }
+    }
+
     private fun show(editing: Boolean = false, layout: Layout = this.layout, apps: Map<AppKey, AppEntry> = this.apps) {
         val pack = ThemeRepository(ctx).load("ghostdeck")
         rule.setContent {
@@ -126,6 +144,32 @@ class EditModeTest {
         rule.onNodeWithTag("edit-add-apps").assertIsDisplayed()
         rule.onNodeWithTag("edit-done").performClick()
         assertEquals(1, done)
+    }
+
+    @Test fun editBarAddsAPageAndMovesToIt() {
+        showEditable(layout)
+        rule.onNodeWithTag("edit-add-page").performClick()
+        rule.waitForIdle()
+        assertEquals(2, hosted.layout.pages.size)
+        assertEquals("the pager moved to the new page", 1, pageChanges.last())
+    }
+
+    @Test fun removePageIsOfferedOnlyOnAnEmptyPage() {
+        val two = Layout(pages = listOf(layout.pages[0], Page()))
+        showEditable(two, currentPage = 0)
+        rule.onAllNodesWithTag("edit-remove-page").assertCountEquals(0)
+        hosted = hosted.copy(currentPage = 1)
+        rule.waitForIdle()
+        rule.onNodeWithTag("edit-remove-page").assertIsDisplayed()
+    }
+
+    @Test fun removePageDropsTheEmptyPage() {
+        val two = Layout(pages = listOf(layout.pages[0], Page()))
+        showEditable(two, currentPage = 1)
+        rule.onNodeWithTag("edit-remove-page").performClick()
+        rule.waitForIdle()
+        assertEquals(1, hosted.layout.pages.size)
+        rule.onAllNodesWithTag("edit-remove-page").assertCountEquals(0)
     }
 
     @Test fun addAppsOpensThePicker() {

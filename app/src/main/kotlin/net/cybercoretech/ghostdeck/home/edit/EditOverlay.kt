@@ -151,7 +151,7 @@ class EditSession(layout: Layout, private val canUninstall: (AppKey) -> Boolean)
     }
 }
 
-/** Top bar of edit mode: the Remove and Uninstall drop targets, "+ Widgets", "+ Apps" and "Done". */
+/** Top bar of edit mode: the Remove and Uninstall drop targets, "+ Widgets", "+ Apps", the page controls and "Done". */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditBar(
@@ -161,6 +161,8 @@ fun EditBar(
     modifier: Modifier = Modifier,
     onSettings: () -> Unit = {},
     onAddWidgets: () -> Unit = {},
+    onAddPage: () -> Unit = {},
+    onRemovePage: (() -> Unit)? = null,
 ) {
     val tokens = LocalTokens.current
     val geometry = session.geometry
@@ -184,6 +186,8 @@ fun EditBar(
             BarText("Settings", "edit-settings", tokens.muted, onSettings)
             BarText("+ Widgets", "edit-add-widgets", tokens.accent, onAddWidgets)
             BarText("+ Apps", "edit-add-apps", tokens.accent, onAddApps)
+            BarText("Add page", "edit-add-page", tokens.accent, onAddPage)
+            if (onRemovePage != null) BarText("Remove page", "edit-remove-page", tokens.muted, onRemovePage)
             BarText("Done", "edit-done", tokens.text, onDone)
         }
     }
