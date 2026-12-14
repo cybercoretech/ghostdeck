@@ -6,7 +6,10 @@ import android.os.IBinder
 import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -36,9 +40,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -77,6 +87,7 @@ import net.cybercoretech.ghostdeck.home.edit.EditBar
 import net.cybercoretech.ghostdeck.home.edit.EditCallbacks
 import net.cybercoretech.ghostdeck.home.edit.EditSession
 import net.cybercoretech.ghostdeck.home.edit.ItemMenu
+import net.cybercoretech.ghostdeck.home.edit.MIN_TOUCH
 import net.cybercoretech.ghostdeck.home.edit.editGestures
 import net.cybercoretech.ghostdeck.model.AppItem
 import net.cybercoretech.ghostdeck.model.AppKey
@@ -89,6 +100,7 @@ import net.cybercoretech.ghostdeck.model.ShortcutItem
 import net.cybercoretech.ghostdeck.model.StackItem
 import net.cybercoretech.ghostdeck.model.TileItem
 import net.cybercoretech.ghostdeck.model.remove
+import net.cybercoretech.ghostdeck.model.renameFolder
 import net.cybercoretech.ghostdeck.model.setSpan
 import net.cybercoretech.ghostdeck.model.setStackShown
 import net.cybercoretech.ghostdeck.model.setWidgetVisibility
@@ -161,6 +173,7 @@ fun HomeScreen(
         val layoutPageCount = state.layout.pages.size.coerceAtLeast(1)
         var openFolderId by remember { mutableStateOf<String?>(null) }
         var menu by remember { mutableStateOf<MenuTarget?>(null) }
+        var renaming by remember { mutableStateOf<FolderItem?>(null) }
         var showPicker by remember { mutableStateOf(false) }
         var showWidgetPicker by remember { mutableStateOf(false) }
         var rootWidth by remember { mutableIntStateOf(0) }
@@ -276,9 +289,10 @@ fun HomeScreen(
                 if (latestReduceMotion) pagerState.scrollToPage(target) else pagerState.animateScrollToPage(target)
             }
         }
-        // Back closes the topmost layer: item menu, picker, folder sheet, then edit mode.
-        BackHandler(enabled = menu != null || showPicker || showWidgetPicker || openFolderId != null || state.editing) {
+        // Back closes the topmost layer: rename dialog, item menu, picker, folder sheet, then edit mode.
+        BackHandler(enabled = renaming != null || menu != null || showPicker || showWidgetPicker || openFolderId != null || state.editing) {
             when {
+                renaming != null -> renaming = null
                 menu != null -> menu = null
                 showPicker -> showPicker = false
                 showWidgetPicker -> showWidgetPicker = false
@@ -382,8 +396,19 @@ fun HomeScreen(
                         dragging = session.isDragging, fineByDefault = state.prefs.fineGrid,
                         onLayoutChange = onLayoutChange, onOutcome = ::handle, onClose = { menu = null },
                         onStartEditing = { if (!state.editing) onEmptyLongPress() },
+                        onRename = { renaming = item as FolderItem },
                     )
                 }
+            }
+            renaming?.let { folder ->
+                RenameFolderDialog(
+                    name = folder.name,
+                    onSave = { name ->
+                        onLayoutChange { (it.renameFolder(folder.id, name) as? LayoutResult.Ok)?.layout ?: it }
+                        renaming = null
+                    },
+                    onDismiss = { renaming = null },
+                )
             }
             if (showPicker) {
                 AppPickerSheet(
@@ -503,6 +528,7 @@ private fun ItemMenuHost(
     onOutcome: (EditSession.Commit) -> Unit,
     onClose: () -> Unit,
     onStartEditing: () -> Unit,
+    onRename: () -> Unit,
 ) {
     val layout = state.layout
     val ownerKey = when (item) {
@@ -558,6 +584,67 @@ private fun ItemMenuHost(
             onClose()
         },
         onDismiss = onClose,
+        onRename = onRename,
+    )
+}
+
+/**
+ * Asks for a folder's new name on a glass panel: a text field prefilled with [name], and Save / Cancel rows,
+ * each at least 48 dp. The scrim dismisses on a tap outside.
+ */
+@Composable
+fun RenameFolderDialog(name: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    val tokens = LocalTokens.current
+    val alpha = rememberSheetAlpha()
+    var text by remember(name) { mutableStateOf(name) }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.Center,
+    ) {
+        GlassSurface(
+            Modifier.padding(24.dp).fillMaxWidth().testTag("rename-folder-dialog")
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+            alpha = alpha,
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Text(
+                    "Rename folder", Modifier.semantics { heading() },
+                    color = tokens.text, fontFamily = GhostdeckFonts.display, fontWeight = FontWeight.SemiBold, fontSize = 20.sp,
+                )
+                BasicTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp).testTag("rename-folder-field"),
+                    textStyle = TextStyle(color = tokens.text, fontFamily = GhostdeckFonts.ui, fontSize = 16.sp),
+                    singleLine = true,
+                    cursorBrush = SolidColor(tokens.accent),
+                    decorationBox = { inner ->
+                        Box(
+                            Modifier.fillMaxWidth().heightIn(min = MIN_TOUCH).background(tokens.ground.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (text.isEmpty()) Text("Folder name", color = tokens.muted, fontFamily = GhostdeckFonts.ui, fontSize = 16.sp)
+                            inner()
+                        }
+                    },
+                )
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+                    DialogRow("Cancel", "rename-folder-cancel", tokens.muted, onDismiss)
+                    DialogRow("Save", "rename-folder-save", tokens.accent) { onSave(text) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DialogRow(label: String, tag: String, color: Color, onClick: () -> Unit) {
+    Text(
+        label,
+        Modifier.heightIn(min = MIN_TOUCH).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
+        color = color, fontFamily = GhostdeckFonts.ui, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
     )
 }
 

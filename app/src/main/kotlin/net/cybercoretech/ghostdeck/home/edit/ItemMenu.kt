@@ -88,6 +88,8 @@ fun ItemMenu(
     onVisibility: (WidgetVisibility) -> Unit = {},
     /** Stacks: takes the shown member out onto the grid. */
     onUnstack: () -> Unit = {},
+    /** Folders: asks for a new name. */
+    onRename: () -> Unit = {},
 ) {
     val tokens = LocalTokens.current
     val alpha = rememberSheetAlpha()
@@ -130,6 +132,7 @@ fun ItemMenu(
                         ChoiceRow("Only when relevant (Void)", "menu-void", visibility == WidgetVisibility.VOID) { onVisibility(WidgetVisibility.VOID) }
                     }
                     if (item is StackItem) MenuRow("Take this widget out", "menu-unstack", onUnstack)
+                    if (item is FolderItem) MenuRow("Rename", "menu-rename", onRename)
                     MenuRow("Remove", "menu-remove", onRemove, danger = true)
                 }
             }

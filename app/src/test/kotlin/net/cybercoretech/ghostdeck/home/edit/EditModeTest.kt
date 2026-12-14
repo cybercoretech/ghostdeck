@@ -17,6 +17,8 @@ import net.cybercoretech.ghostdeck.model.FolderItem
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
@@ -272,6 +274,21 @@ class EditModeTest {
         rule.onNodeWithTag("folder-sheet").assertIsDisplayed()
         pressBack()
         rule.onAllNodesWithTag("folder-sheet").assertCountEquals(0)
+    }
+
+    @Test fun folderMenuRenamesTheFolder() {
+        val folder = FolderItem("f", "Stuff", listOf(AppItem("fa", key("alpha")), AppItem("fb", key("beta"))))
+        val folderLayout = Layout(pages = listOf(Page(listOf(Placed(folder, cell(0, 0))))))
+        show(layout = folderLayout)
+        longPressAndDrag("item-f", null)
+        rule.onNodeWithTag("menu-rename").performClick()
+        rule.onNodeWithTag("rename-folder-field").performTextClearance()
+        rule.onNodeWithTag("rename-folder-field").performTextInput("Work")
+        rule.onNodeWithTag("rename-folder-save").assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithTag("rename-folder-cancel").assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithTag("rename-folder-save").performClick()
+        val renamed = changes.single()(folderLayout).findItem("f") as FolderItem
+        assertEquals("Work", renamed.name)
     }
 
     @Test fun menuTitleUsesCatalogLabel() {
