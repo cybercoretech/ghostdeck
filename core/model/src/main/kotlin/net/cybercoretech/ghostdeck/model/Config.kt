@@ -21,9 +21,16 @@ data class Deck(
 )
 
 @Serializable
+enum class BadgeStyle { OFF, DOT, NUMERIC }
+
+/** Whether any badge is drawn at all for this style. */
+val BadgeStyle.isOn: Boolean get() = this != BadgeStyle.OFF
+
+@Serializable
 data class Prefs(
     val iconPack: String? = null,
-    val badges: Boolean = false,
+    /** Legacy M1 flag, migrated into [badgeStyle] once and then written as null. */
+    val badges: Boolean? = null,
     val onboardingDone: Boolean = false,
     val themePack: String = "ghostdeck",
     val fineGrid: Boolean = false,
@@ -37,7 +44,16 @@ data class Prefs(
     val leftPanel: Boolean = false,
     /** Set once the M2 load migration ran (an M1 [iconPack] became `iconStyle = "pack"`), so it never runs again. */
     val iconStyleMigrated: Boolean = false,
+    /** How notification badges are drawn; [BadgeStyle.OFF] draws none. */
+    val badgeStyle: BadgeStyle = BadgeStyle.OFF,
 )
+
+/** M1 had only a badges on/off flag: moves it to the [BadgeStyle.DOT] style it meant, once, and clears the flag. */
+fun Prefs.migrateBadgeStyle(): Prefs {
+    val legacy = badges ?: return this
+    val style = if (badgeStyle == BadgeStyle.OFF && legacy) BadgeStyle.DOT else badgeStyle
+    return copy(badgeStyle = style, badges = null)
+}
 
 /** M1 had no icon style: a chosen pack simply applied. Keeps that look by moving such configs to the `pack` style, once. */
 fun Prefs.migrateIconStyle(): Prefs = when {

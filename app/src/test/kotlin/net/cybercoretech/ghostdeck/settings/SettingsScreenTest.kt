@@ -26,6 +26,7 @@ import net.cybercoretech.ghostdeck.catalog.AppEntry
 import net.cybercoretech.ghostdeck.catalog.ProfileKind
 import net.cybercoretech.ghostdeck.icons.IconPack
 import net.cybercoretech.ghostdeck.model.AppKey
+import net.cybercoretech.ghostdeck.model.BadgeStyle
 import net.cybercoretech.ghostdeck.model.GridSize
 import net.cybercoretech.ghostdeck.model.Layout
 import net.cybercoretech.ghostdeck.model.Prefs
@@ -126,10 +127,10 @@ class SettingsScreenTest {
         show()
         click("setting-badges")
         assertEquals(1, accessOpened)
-        assertTrue(prefs.badges)
+        assertEquals(BadgeStyle.DOT, prefs.badgeStyle)
         click("setting-badges") // turning off never needs the system screen
         assertEquals(1, accessOpened)
-        assertEquals(false, prefs.badges)
+        assertEquals(BadgeStyle.OFF, prefs.badgeStyle)
     }
 
     @Test fun badgesToggleStaysInAppWhenAccessAlreadyGranted() {
@@ -137,7 +138,7 @@ class SettingsScreenTest {
         show()
         click("setting-badges")
         assertEquals(0, accessOpened)
-        assertTrue(prefs.badges)
+        assertEquals(BadgeStyle.DOT, prefs.badgeStyle)
     }
 
     @Test fun iconStyleRadioWritesPref() {

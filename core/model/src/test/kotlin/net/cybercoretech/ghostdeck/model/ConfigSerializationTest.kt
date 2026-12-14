@@ -111,6 +111,34 @@ class ConfigSerializationTest {
         assertEquals(false, cfg.decks[0].layout.pages[0].addedByUser)
     }
 
+    @Test fun m1ConfigWithBadgesTrueMigratesToDot() {
+        val m1 = GhostdeckJson.decodeFromString<Prefs>("""{"badges":true}""")
+        val migrated = m1.migrateBadgeStyle()
+        assertEquals(BadgeStyle.DOT, migrated.badgeStyle)
+        assertEquals(null, migrated.badges)
+    }
+
+    @Test fun m1ConfigWithBadgesFalseMigratesToOff() {
+        val m1 = GhostdeckJson.decodeFromString<Prefs>("""{"badges":false}""")
+        val migrated = m1.migrateBadgeStyle()
+        assertEquals(BadgeStyle.OFF, migrated.badgeStyle)
+        assertEquals(null, migrated.badges)
+    }
+
+    @Test fun aChosenBadgeStyleIsNotOverwrittenByTheLegacyFlag() {
+        val chosen = Prefs(badges = true, badgeStyle = BadgeStyle.NUMERIC)
+        val migrated = chosen.migrateBadgeStyle()
+        assertEquals(BadgeStyle.NUMERIC, migrated.badgeStyle)
+        assertEquals(null, migrated.badges)
+    }
+
+    @Test fun badgeStyleRoundTrips() {
+        BadgeStyle.entries.forEach { style ->
+            val prefs = Prefs(badgeStyle = style)
+            assertEquals(prefs, GhostdeckJson.decodeFromString<Prefs>(GhostdeckJson.encodeToString(prefs)))
+        }
+    }
+
     @Test fun m2PrefsDefaultOffAndRoundTrip() {
         val m1Prefs = """{"iconPack":null,"badges":false,"onboardingDone":true}"""
         val p = GhostdeckJson.decodeFromString<Prefs>(m1Prefs)

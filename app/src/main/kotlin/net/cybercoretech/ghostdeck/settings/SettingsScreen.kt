@@ -49,9 +49,11 @@ import net.cybercoretech.ghostdeck.R
 import net.cybercoretech.ghostdeck.catalog.AppEntry
 import net.cybercoretech.ghostdeck.icons.IconPack
 import net.cybercoretech.ghostdeck.model.AppKey
+import net.cybercoretech.ghostdeck.model.BadgeStyle
 import net.cybercoretech.ghostdeck.model.GridSize
 import net.cybercoretech.ghostdeck.model.Layout
 import net.cybercoretech.ghostdeck.model.Prefs
+import net.cybercoretech.ghostdeck.model.isOn
 import net.cybercoretech.ghostdeck.theme.ThemePack
 import net.cybercoretech.ghostdeck.ui.components.GhostButton
 import net.cybercoretech.ghostdeck.ui.theme.GhostdeckFonts
@@ -181,9 +183,9 @@ private fun MainPage(
     ToggleRow(
         "Notification dots",
         "Needs notification access so Ghostdeck can see which apps have notifications. It only counts them; nothing leaves the device.",
-        prefs.badges, "setting-badges",
+        prefs.badgeStyle.isOn, "setting-badges",
     ) { on ->
-        onPrefs { it.copy(badges = on) }
+        onPrefs { it.copy(badgeStyle = if (on) BadgeStyle.DOT else BadgeStyle.OFF) }
         if (on && !notificationAccessGranted) onOpenNotificationAccess()
     }
 

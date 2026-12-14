@@ -31,6 +31,8 @@ import net.cybercoretech.ghostdeck.model.SUB
 import net.cybercoretech.ghostdeck.model.allAppWidgetIds
 import net.cybercoretech.ghostdeck.model.findItem
 import net.cybercoretech.ghostdeck.model.firstFreeCell
+import net.cybercoretech.ghostdeck.model.isOn
+import net.cybercoretech.ghostdeck.model.migrateBadgeStyle
 import net.cybercoretech.ghostdeck.model.migrateIconStyle
 import net.cybercoretech.ghostdeck.model.place
 import net.cybercoretech.ghostdeck.platform.DefaultAppsResolver
@@ -65,7 +67,7 @@ class HomeViewModel(
     init {
         // Counts reach the UI only while the badges pref is on; publish() re-applies the gate when prefs change.
         viewModelScope.launch(io) {
-            badgeCounts.collect { counts -> _state.update { it.copy(badges = gated(it.prefs.badges, counts)) } }
+            badgeCounts.collect { counts -> _state.update { it.copy(badges = gated(it.prefs.badgeStyle.isOn, counts)) } }
         }
         viewModelScope.launch(io) {
             if (load()) deleteOrphanWidgets()
@@ -77,7 +79,7 @@ class HomeViewModel(
     private fun load(): Boolean {
         when (val result = store.load()) {
             is LoadResult.Loaded -> {
-                val migrated = result.config.copy(prefs = result.config.prefs.migrateIconStyle())
+                val migrated = result.config.copy(prefs = result.config.prefs.migrateIconStyle().migrateBadgeStyle())
                 publish(migrated, null, save = migrated != result.config)
             }
             LoadResult.Missing -> publish(freshConfig(), null, save = true)
@@ -137,7 +139,7 @@ class HomeViewModel(
     private fun publish(next: GhostdeckConfig, issue: String?, save: Boolean = false) {
         val previous = config
         config = next
-        BadgeCounts.wanted = next.prefs.badges
+        BadgeCounts.wanted = next.prefs.badgeStyle.isOn
         var problem = issue
         if (save && !savesBlocked) {
             runCatching { store.save(next) }
@@ -146,7 +148,7 @@ class HomeViewModel(
         }
         _state.update {
             it.copy(
-                layout = next.activeDeck().layout, prefs = next.prefs, loaded = true, badges = gated(next.prefs.badges, badgeCounts.value), loadIssue = problem ?: it.loadIssue,
+                layout = next.activeDeck().layout, prefs = next.prefs, loaded = true, badges = gated(next.prefs.badgeStyle.isOn, badgeCounts.value), loadIssue = problem ?: it.loadIssue,
                 apps = catalogState.entries, unavailableUsers = catalogState.unavailableUsers, profiles = catalogState.profiles,
             )
         }
