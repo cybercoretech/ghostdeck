@@ -287,4 +287,59 @@ class LayoutOpsTest {
         val l = ok(Layout().place(AppItem("n", key("new")), 0, cell(0, 0))).copy(hidden = setOf(key("old"), key("new")))
         assertEquals(setOf(key("new")), l.remapApp(key("old"), key("new")).hidden)
     }
+
+    @Test fun renameFolderChangesItsName() {
+        val l = ok(Layout().place(FolderItem("f", "Old", listOf(app("a"), app("b"))), 0, cell(0, 0)))
+        val r = ok(l.renameFolder("f", "  Games  "))
+        assertEquals("Games", (r.findItem("f") as FolderItem).name)
+        assertEquals(listOf("a", "b"), (r.findItem("f") as FolderItem).children.map { it.id })
+        assertEquals(cell(0, 0), cellOf(r, "f"))
+    }
+
+    @Test fun renameFolderTrimsAndFallsBackToFolderWhenBlank() {
+        val l = ok(Layout().place(FolderItem("f", "Old", listOf(app("a"), app("b"))), 0, cell(0, 0)))
+        assertEquals("Folder", (ok(l.renameFolder("f", "   ")).findItem("f") as FolderItem).name)
+        assertEquals(40, (ok(l.renameFolder("f", "x".repeat(50))).findItem("f") as FolderItem).name.length)
+    }
+
+    @Test fun renameFolderRejectsAMissingOrNonFolderItem() {
+        val l = ok(Layout().place(app("a"), 0, cell(0, 0)))
+        assertEquals(Err(UnknownItem), l.renameFolder("nope", "X"))
+        assertEquals(Err(InvalidTarget), l.renameFolder("a", "X"))
+    }
+
+    @Test fun takeOutOfFolderPlacesTheChildOnTheFolderPage() {
+        var l = ok(Layout().place(FolderItem("f", "F", listOf(app("c1"), app("c2"))), 0, cell(0, 0)))
+        l = ok(l.place(app("a"), 0, cell(1, 0)))
+        val r = ok(l.takeOutOfFolder("c1"))
+        assertEquals(cell(2, 0), cellOf(r, "c1"))
+        // The folder keeps its place and its remaining child; a one-child folder must not collapse.
+        val f = r.findItem("f") as FolderItem
+        assertEquals(listOf("c2"), f.children.map { it.id })
+        assertEquals(cell(0, 0), cellOf(r, "f"))
+        assertNoOverlaps(r)
+    }
+
+    @Test fun takeOutOfFolderFallsBackToFirstFreePageWhenTheFolderPageIsFull() {
+        var l = ok(Layout().place(FolderItem("f", "F", listOf(app("c1"), app("c2"))), 0, cell(0, 0)))
+        var n = 0
+        for (r in 0 until 6) for (c in 0 until 5) if (r != 0 || c != 0) l = ok(l.place(app("a${n++}"), 0, cell(c, r)))
+        val r = ok(l.takeOutOfFolder("c1"))
+        assertEquals(2, r.pages.size)
+        assertEquals("c1", r.pages[1].placed.single().item.id)
+        assertEquals(Cell(0, 0), r.pages[1].placed.single().cell)
+    }
+
+    @Test fun takeOutOfFolderRejectsAMissingItem() {
+        assertEquals(Err(UnknownItem), Layout().takeOutOfFolder("nope"))
+    }
+
+    @Test fun takeOutOfFolderFromDockStartsAtPageZero() {
+        var l = Layout(dock = Dock(listOf(FolderItem("f", "F", listOf(app("c1"), app("c2"))), null, null, null, null)))
+        l = ok(l.place(app("a"), 0, cell(0, 0)))
+        val r = ok(l.takeOutOfFolder("c1"))
+        assertEquals(cell(1, 0), cellOf(r, "c1"))
+        assertEquals("f", r.dock.items[0]?.id)
+        assertEquals(listOf("c2"), (r.findItem("f") as FolderItem).children.map { it.id })
+    }
 }

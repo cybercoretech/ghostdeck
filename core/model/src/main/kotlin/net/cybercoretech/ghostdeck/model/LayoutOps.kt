@@ -72,6 +72,36 @@ private fun Layout.withPage(page: Int, placed: List<Placed>): Layout =
     if (page == pages.size) copy(pages = pages + Page(placed))
     else copy(pages = pages.replaceAt(page, Page(placed)))
 
+/** Where a folder holding [itemId] lives: its id, and its page (null when it is in the dock). */
+private fun Layout.folderHolding(itemId: String): Pair<String, Int?>? {
+    pages.forEachIndexed { pi, page ->
+        page.placed.forEach { p ->
+            val f = p.item
+            if (f is FolderItem && f.children.any { it.id == itemId }) return f.id to pi
+        }
+    }
+    dock.items.forEach { f ->
+        if (f is FolderItem && f.children.any { it.id == itemId }) return f.id to null
+    }
+    return null
+}
+
+/**
+ * Removes [childId] from [folderId] without collapsing it: a folder that still has children keeps them,
+ * and only an empty folder disappears.
+ */
+private fun Layout.removeChildKeepingFolder(folderId: String, childId: String): Layout {
+    fun rewrite(item: Item): Item? {
+        if (item.id != folderId || item !is FolderItem) return item
+        val rest = item.children.filterNot { it.id == childId }
+        return if (rest.isEmpty()) null else item.copy(children = rest)
+    }
+    return copy(
+        pages = pages.map { page -> Page(page.placed.mapNotNull { p -> rewrite(p.item)?.let { Placed(it, p.cell) } }) },
+        dock = Dock(dock.items.map { it?.let(::rewrite) }),
+    )
+}
+
 // ---- queries --------------------------------------------------------------
 
 fun Layout.findItem(itemId: String): Item? {
@@ -112,6 +142,23 @@ fun Layout.allAppWidgetIds(): Set<Int> {
     }
     pages.forEach { p -> p.placed.forEach { visit(it.item) } }
     return ids
+}
+
+/** First free [spanX]x[spanY] cell on [page], rows then columns; null if the page is full or absent. */
+fun Layout.firstFreeCellOn(page: Int, spanX: Int = SUB, spanY: Int = SUB): Cell? {
+    if (page !in pages.indices) return null
+    val placed = pages[page].placed
+    var y = 0
+    while (y + spanY <= grid.rows * SUB) {
+        var x = 0
+        while (x + spanX <= grid.cols * SUB) {
+            val c = Cell(x, y, spanX, spanY)
+            if (placed.none { it.cell.overlaps(c) }) return c
+            x += SUB
+        }
+        y += SUB
+    }
+    return null
 }
 
 fun Layout.firstFreeCell(spanX: Int = SUB, spanY: Int = SUB): Pair<Int, Cell> {
@@ -203,6 +250,29 @@ fun Layout.createFolder(draggedId: String, ontoId: String, name: String = "Folde
         dock = Dock(base.dock.items.map { if (it?.id == ontoId) folder else it }),
     )
     return LayoutResult.Ok(result)
+}
+
+/** Renames folder [folderId] to [name], trimmed to 1..40 chars (blank becomes "Folder"). */
+fun Layout.renameFolder(folderId: String, name: String): LayoutResult {
+    val item = findItem(folderId) ?: return LayoutResult.Err(LayoutError.UnknownItem)
+    if (item !is FolderItem) return LayoutResult.Err(LayoutError.InvalidTarget)
+    val clean = name.trim().take(40).ifBlank { "Folder" }
+    return LayoutResult.Ok(mapItems { if (it.id == folderId && it is FolderItem) it.copy(name = clean) else it })
+}
+
+/**
+ * Takes [itemId] out of the folder that holds it and puts it on the folder's page, or on the first free
+ * cell anywhere when that page is full (a dock folder has no page, so the search starts at page 0).
+ * The folder keeps its remaining children and only disappears when it ends up empty.
+ */
+fun Layout.takeOutOfFolder(itemId: String): LayoutResult {
+    val item = findItem(itemId) ?: return LayoutResult.Err(LayoutError.UnknownItem)
+    val (folderId, folderPage) = folderHolding(itemId) ?: return LayoutResult.Err(LayoutError.UnknownItem)
+    val base = removeChildKeepingFolder(folderId, itemId)
+    val cell = folderPage?.let { base.firstFreeCellOn(it) }
+    if (folderPage != null && cell != null) return base.place(item, folderPage, cell)
+    val (page, free) = base.firstFreeCell()
+    return base.place(item, page, free)
 }
 
 fun Layout.resize(newGrid: GridSize): Layout {
