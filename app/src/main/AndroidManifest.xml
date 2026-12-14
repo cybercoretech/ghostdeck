@@ -21,6 +21,11 @@
 
     <!-- Package visibility for resolving the default dialer, SMS, browser and camera apps. -->
     <queries>
+        <!-- Every launcher app: without this, Android 11+ hides apps from the catalog (YouTube, Solid Explorer...). -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <intent><action android:name="android.intent.action.DIAL" /></intent>
         <intent><action android:name="org.adw.launcher.THEMES" /></intent>
         <intent><action android:name="com.novalauncher.THEME" /></intent>
