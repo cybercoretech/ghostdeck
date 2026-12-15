@@ -1,13 +1,22 @@
 package net.cybercoretech.ghostdeck.home.drawer
 
 import android.content.Context
+import android.graphics.Rect
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import net.cybercoretech.ghostdeck.badges.BadgeCounts
 import net.cybercoretech.ghostdeck.catalog.AppEntry
@@ -17,6 +26,7 @@ import net.cybercoretech.ghostdeck.home.FakeLauncher
 import net.cybercoretech.ghostdeck.home.TileEnv
 import net.cybercoretech.ghostdeck.model.AppKey
 import net.cybercoretech.ghostdeck.model.BadgeStyle
+import net.cybercoretech.ghostdeck.model.GridSize
 import net.cybercoretech.ghostdeck.testutil.RobolectricMotion
 import net.cybercoretech.ghostdeck.ui.theme.GhostdeckTheme
 import net.cybercoretech.ghostdeck.ui.theme.ThemeRepository
@@ -64,14 +74,15 @@ class AppDrawerTest {
         hidden: Set<AppKey> = emptySet(),
         badges: Map<String, Int> = emptyMap(),
         badgeStyle: BadgeStyle = BadgeStyle.OFF,
-        onLaunch: (AppEntry) -> Unit = {},
+        grid: GridSize = GridSize(),
+        onLaunch: (AppEntry, Rect?) -> Unit = { _, _ -> },
         onLongPress: (AppEntry) -> Unit = {},
         onClose: () -> Unit = {},
     ) {
         val tileEnv = env(apps, badges, badgeStyle)
         rule.setContent {
             GhostdeckTheme(ThemeRepository(ctx).load("ghostdeck")) {
-                AppDrawer(apps, hidden, tileEnv, onLaunch, onLongPress, onClose)
+                AppDrawer(apps, hidden, tileEnv, onLaunch, onLongPress, onClose, grid = grid)
             }
         }
     }
@@ -164,5 +175,78 @@ class AppDrawerTest {
         rule.onNodeWithTag("drawer-badge-com.slack-10-count", useUnmergedTree = true).assertTextEquals("3")
         rule.onAllNodesWithTag("drawer-profile-com.notes-0", useUnmergedTree = true).assertCountEquals(0)
         rule.onAllNodesWithTag("drawer-badge-com.notes-0", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test fun offDrawsNoBadgeInTheDrawer() {
+        drawer(
+            listOf(entry("Alpha")),
+            badges = mapOf(BadgeCounts.key("com.alpha", 0) to 5),
+            badgeStyle = BadgeStyle.OFF,
+        )
+        rule.onAllNodesWithTag("drawer-badge-com.alpha-0", useUnmergedTree = true).assertCountEquals(0)
+        rule.onNodeWithTag("drawer-app-com.alpha-0").assertContentDescriptionEquals("Alpha")
+    }
+
+    @Test fun aWorkAppIsDescribedOnce() {
+        val slack = entry("Slack", ProfileKind.WORK, user = 10)
+        drawer(
+            listOf(slack),
+            badges = mapOf(BadgeCounts.key("com.slack", 10) to 3),
+            badgeStyle = BadgeStyle.NUMERIC,
+        )
+        // One merged description, and the mark and count are not announced again on their own.
+        rule.onNodeWithTag("drawer-app-com.slack-10")
+            .assertContentDescriptionEquals("Slack, 3 notifications, work")
+        rule.onAllNodesWithContentDescription("Work").assertCountEquals(0)
+        rule.onAllNodesWithTag("drawer-badge-com.slack-10-count").assertCountEquals(0)
+    }
+
+    @Test fun searchFieldIsA48dpLabelledAndClearableField() {
+        drawer(listOf(entry("Alpha"), entry("Beta")))
+        rule.onNodeWithTag("drawer-search").assertHeightIsAtLeast(48.dp)
+            .assertContentDescriptionEquals("Search apps")
+        rule.onNodeWithTag("drawer-search").performTextInput("bet")
+        rule.onAllNodesWithTag("drawer-app-com.alpha-0").assertCountEquals(0)
+        rule.onNodeWithTag("drawer-search-clear").performClick()
+        rule.onNodeWithTag("drawer-app-com.alpha-0").assertIsDisplayed()
+    }
+
+    @Test fun searchAfterScrollingGoesBackToTheTop() {
+        drawer(manyApps())
+        rule.onNodeWithTag("drawer-letter-Z").performClick()
+        rule.onNodeWithTag("drawer-app-com.z0-0").assertIsDisplayed()
+        // The filtered list is one row: the grid must not stay past its end.
+        rule.onNodeWithTag("drawer-search").performTextInput("a0")
+        rule.onNodeWithTag("drawer-app-com.a0-0").assertIsDisplayed()
+    }
+
+    @Test fun gridFollowsTheHomeColumnCount() {
+        val apps = listOf(entry("A0"), entry("A1"), entry("A2"), entry("A3"))
+        drawer(apps, grid = GridSize(cols = 3))
+        val tops = apps.map { rule.onNodeWithTag("drawer-app-${it.key.packageName}-0").fetchSemanticsNode().boundsInRoot.top }
+        assertTrue("three in the first row", kotlin.math.abs(tops[0] - tops[2]) < 0.5f)
+        assertTrue("the fourth wraps to the next row", tops[3] > tops[2])
+    }
+
+    @Test fun swipingDownOnTheGridClosesTheDrawer() {
+        var closes = 0
+        drawer(manyApps(), onClose = { closes++ })
+        rule.onNodeWithTag("drawer-grid").performTouchInput { swipeDown() }
+        // Once is enough: in the app the drawer leaves the composition after onClose (the test keeps it).
+        assertTrue("a pull down past the top of the grid closes", closes >= 1)
+    }
+
+    @Test fun theStripReachesTheOtherBucket() {
+        val blank = AppEntry(AppKey("com.blank", "com.blank.Main", 0), "", ProfileKind.PERSONAL)
+        val digits = AppEntry(AppKey("com.ball", "com.ball.Main", 0), "8 Ball", ProfileKind.PERSONAL)
+        drawer(listOf(blank, digits))
+        rule.onNodeWithTag("drawer-letter-…").performClick()
+        rule.onNodeWithTag("drawer-header-…").assertIsDisplayed()
+    }
+
+    @Test fun theStripReachesANonLatinSection() {
+        drawer(listOf(entry("Ωmega"), entry("Alpha")))
+        rule.onNodeWithTag("drawer-letter-Ω").performClick()
+        rule.onNodeWithTag("drawer-header-Ω").assertIsDisplayed()
     }
 }

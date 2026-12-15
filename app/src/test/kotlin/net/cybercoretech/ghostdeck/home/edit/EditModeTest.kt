@@ -413,6 +413,33 @@ class EditModeTest {
             up()
         }
         assertEquals("the drawer owns its touch surface", 0, swipeDowns)
+        rule.onAllNodesWithTag("app-drawer").assertCountEquals(0)
+    }
+
+    @Test fun launchingAnAppFromTheDrawerClosesIt() {
+        show()
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        rule.onNodeWithTag("app-drawer").assertIsDisplayed()
+        rule.onNodeWithTag("drawer-app-com.alpha-0").performClick()
+        assertEquals(listOf(key("alpha")), launcher.launched)
+        assertNotNull("the tile's bounds go with the launch", launcher.launchBounds.single())
+        rule.onAllNodesWithTag("app-drawer").assertCountEquals(0)
+    }
+
+    @Test fun drawerMenuOnlyOffersRowsThatApply() {
+        val slack = key("slack")
+        show(
+            layout = Layout(pages = listOf(Page(listOf(Placed(AppItem("a", slack), cell(0, 0)))))),
+            apps = mapOf(slack to AppEntry(slack, "Slack", ProfileKind.PERSONAL)),
+        )
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        longPressAndDrag("drawer-app-com.slack-0", null)
+        rule.onNodeWithTag("item-menu").assertIsDisplayed()
+        rule.onNodeWithTag("menu-app-info").assertIsDisplayed()
+        rule.onNodeWithTag("menu-hide").assertIsDisplayed()
+        rule.onAllNodesWithTag("menu-remove").assertCountEquals(0)
+        rule.onAllNodesWithTag("menu-swipe").assertCountEquals(0)
+        assertEquals("no edit session starts behind the drawer", 0, editTriggered)
     }
 
     @Test fun drawerLongPressOpensTheItemMenuForThatApp() {

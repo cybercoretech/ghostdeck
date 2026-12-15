@@ -1,7 +1,9 @@
 package net.cybercoretech.ghostdeck.home.drawer
 
+import android.graphics.Rect
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,13 +37,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -60,9 +72,11 @@ import net.cybercoretech.ghostdeck.home.AppImage
 import net.cybercoretech.ghostdeck.home.NotificationBadge
 import net.cybercoretech.ghostdeck.home.TileEnv
 import net.cybercoretech.ghostdeck.home.badgeTalkBack
+import net.cybercoretech.ghostdeck.home.edit.MIN_TOUCH
 import net.cybercoretech.ghostdeck.home.onAccent
 import net.cybercoretech.ghostdeck.model.AppKey
 import net.cybercoretech.ghostdeck.model.BadgeStyle
+import net.cybercoretech.ghostdeck.model.GridSize
 import net.cybercoretech.ghostdeck.ui.theme.GhostdeckFonts
 import net.cybercoretech.ghostdeck.ui.theme.LocalTokens
 
@@ -70,6 +84,8 @@ private val TILE_ICON = 44.dp
 private val TILE_MIN_HEIGHT = 84.dp
 /** Wide enough to be a real touch target: the strip is the only fast-scroll affordance. */
 private val LETTER_STRIP_WIDTH = 48.dp
+/** How far the grid has to be pulled down past its top before the drawer closes. */
+private val SWIPE_CLOSE = 32.dp
 private const val OTHER_LETTER = "…"
 private val LETTERS: List<String> = ('A'..'Z').map(Char::toString)
 
@@ -93,13 +109,24 @@ internal fun sectionLetter(label: String): String {
 }
 
 /**
- * The letter a scrub at [y] (in px, from the strip's top) selects in a strip [height] px tall:
- * [y] is mapped across the 26 letters and clamped to the ends.
+ * The letter a scrub at [y] (in px, from the strip's top) selects in a strip [height] px tall showing
+ * [letters]: [y] is mapped across them and clamped to the ends.
  */
-internal fun letterAt(y: Float, height: Float): String {
-    if (height <= 0f) return LETTERS.first()
-    val index = ((y / height) * LETTERS.size).toInt().coerceIn(0, LETTERS.lastIndex)
-    return LETTERS[index]
+internal fun letterAt(y: Float, height: Float, letters: List<String> = LETTERS): String {
+    if (letters.isEmpty()) return OTHER_LETTER
+    if (height <= 0f) return letters.first()
+    val index = ((y / height) * letters.size).toInt().coerceIn(0, letters.lastIndex)
+    return letters[index]
+}
+
+/**
+ * The letters the strip offers for [rows]: A-Z always (so the strip keeps its familiar shape, and a
+ * letter with no section is a no-op), plus any other section actually present - the "…" bucket, or a
+ * non-Latin first letter - so every header is reachable.
+ */
+internal fun stripLetters(rows: List<DrawerRow>): List<String> {
+    val extras = rows.filterIsInstance<DrawerRow.Header>().map { it.letter }.filter { it !in LETTERS }.distinct()
+    return LETTERS + extras
 }
 
 /**
@@ -134,10 +161,12 @@ fun AppDrawer(
     apps: List<AppEntry>,
     hidden: Set<AppKey>,
     env: TileEnv,
-    onLaunch: (AppEntry) -> Unit,
+    onLaunch: (AppEntry, Rect?) -> Unit,
     onLongPress: (AppEntry) -> Unit,
     onClose: () -> Unit,
     backEnabled: Boolean = true,
+    /** The home grid: the drawer follows its column count (spec Non-goals: no separate drawer grid size). */
+    grid: GridSize = GridSize(),
 ) {
     val tokens = LocalTokens.current
     var query by rememberSaveable { mutableStateOf("") }
@@ -145,6 +174,43 @@ fun AppDrawer(
     val rows = remember(shown, query) { drawerRows(shown, query) }
     val gridState = rememberLazyGridState()
     BackHandler(enabled = backEnabled) { onClose() }
+    // A downward drag past the top of the grid closes too (spec Goal: swipe down closes the drawer).
+    val closeThreshold = with(LocalDensity.current) { SWIPE_CLOSE.toPx() }
+    val pulledDown = remember { floatArrayOf(0f) }
+    val fired = remember { booleanArrayOf(false) }
+    val latestOnClose = rememberUpdatedState(onClose)
+    val closeOnOverscroll = remember(gridState, closeThreshold) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                // Scrolling back up re-arms the pull.
+                if (available.y < 0f) {
+                    pulledDown[0] = 0f
+                    fired[0] = false
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || fired[0]) return Offset.Zero
+                if (available.y <= 0f) {
+                    if (consumed.y < 0f) pulledDown[0] = 0f
+                    return Offset.Zero
+                }
+                val atTop = gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
+                if (!atTop) {
+                    pulledDown[0] = 0f
+                    return Offset.Zero
+                }
+                pulledDown[0] += available.y
+                if (pulledDown[0] >= closeThreshold) {
+                    pulledDown[0] = 0f
+                    fired[0] = true
+                    latestOnClose.value()
+                }
+                return Offset.Zero
+            }
+        }
+    }
     // Typing can shrink the list under the scroll position: go back to the top instead of past the end.
     LaunchedEffect(rows.size) {
         if (rows.isNotEmpty() && gridState.firstVisibleItemIndex > rows.lastIndex) gridState.scrollToItem(0)
@@ -152,6 +218,7 @@ fun AppDrawer(
     Box(
         Modifier.fillMaxSize().testTag("app-drawer")
             .background(tokens.glass.copy(alpha = tokens.glassAlpha))
+            .nestedScroll(closeOnOverscroll)
             // A tap on empty space (the scrim) closes. Taps on the field, tiles or letters are consumed first.
             .pointerInput(Unit) { detectTapGestures { onClose() } },
     ) {
@@ -159,7 +226,7 @@ fun AppDrawer(
             DrawerSearch(query, onChange = { query = it })
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 72.dp),
+                    columns = GridCells.Fixed(grid.cols),
                     state = gridState,
                     contentPadding = PaddingValues(end = LETTER_STRIP_WIDTH, bottom = 24.dp),
                     modifier = Modifier.fillMaxSize().testTag("drawer-grid"),
@@ -201,20 +268,42 @@ fun AppDrawer(
 @Composable
 private fun DrawerSearch(query: String, onChange: (String) -> Unit) {
     val tokens = LocalTokens.current
-    BasicTextField(
-        value = query,
-        onValueChange = onChange,
-        singleLine = true,
-        textStyle = TextStyle(color = tokens.text, fontFamily = GhostdeckFonts.ui, fontSize = 16.sp),
-        cursorBrush = SolidColor(tokens.accent),
-        modifier = Modifier.fillMaxWidth().testTag("drawer-search"),
-        decorationBox = { field ->
-            Box(Modifier.fillMaxWidth().background(tokens.border.copy(alpha = 0.35f), RoundedCornerShape(12.dp)).padding(12.dp)) {
-                if (query.isEmpty()) Text("Search apps", color = tokens.muted, fontFamily = GhostdeckFonts.ui, fontSize = 16.sp)
-                field()
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = MIN_TOUCH)
+            .background(tokens.border.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicTextField(
+            value = query,
+            onValueChange = onChange,
+            singleLine = true,
+            textStyle = TextStyle(color = tokens.text, fontFamily = GhostdeckFonts.ui, fontSize = 16.sp),
+            cursorBrush = SolidColor(tokens.accent),
+            modifier = Modifier.weight(1f).heightIn(min = MIN_TOUCH).testTag("drawer-search")
+                .semantics { contentDescription = "Search apps" },
+            decorationBox = { field ->
+                Box(Modifier.fillMaxWidth()) {
+                    // The field's own description names it; the placeholder is only visual.
+                    if (query.isEmpty()) Text(
+                        "Search apps", Modifier.clearAndSetSemantics {},
+                        color = tokens.muted, fontFamily = GhostdeckFonts.ui, fontSize = 16.sp,
+                    )
+                    field()
+                }
+            },
+        )
+        if (query.isNotEmpty()) {
+            Box(
+                Modifier.size(MIN_TOUCH).testTag("drawer-search-clear")
+                    .clickable { onChange("") }
+                    .semantics { contentDescription = "Clear search" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("×", Modifier.clearAndSetSemantics {}, color = tokens.muted, fontFamily = GhostdeckFonts.ui, fontSize = 22.sp)
             }
-        },
-    )
+        }
+    }
 }
 
 /**
@@ -233,12 +322,14 @@ private fun LetterStrip(
 ) {
     val tokens = LocalTokens.current
     val scope = rememberCoroutineScope()
+    val letters = remember(rows) { stripLetters(rows) }
     var jump by remember { mutableStateOf<Job?>(null) }
     fun jumpTo(letter: String) {
+        // Cancel first, even for a letter with no section: an earlier glide must not keep running.
+        jump?.cancel()
         val index = rows.indexOfSection(letter)
         if (index < 0) return
         // A fast scrub changes letter many times: the newest jump wins over the one still gliding.
-        jump?.cancel()
         jump = scope.launch { gridState.animateScrollToItem(index) }
     }
     Column(
@@ -246,28 +337,32 @@ private fun LetterStrip(
             .pointerInput(rows) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    var letter = letterAt(down.position.y, size.height.toFloat())
-                    onScrub(letter)
-                    jumpTo(letter)
-                    down.consume()
-                    while (true) {
-                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) break
-                        val next = letterAt(change.position.y, size.height.toFloat())
-                        if (next != letter) {
-                            letter = next
-                            onScrub(next)
-                            jumpTo(next)
+                    try {
+                        var letter = letterAt(down.position.y, size.height.toFloat(), letters)
+                        onScrub(letter)
+                        jumpTo(letter)
+                        down.consume()
+                        while (true) {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            val next = letterAt(change.position.y, size.height.toFloat(), letters)
+                            if (next != letter) {
+                                letter = next
+                                onScrub(next)
+                                jumpTo(next)
+                            }
+                            change.consume()
                         }
-                        change.consume()
+                    } finally {
+                        // A cancelled gesture still owes the caller the end of the scrub.
+                        onScrub(null)
                     }
-                    onScrub(null)
                 }
             },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Each letter gets an equal slot: 26 fixed-height rows would overflow a short screen.
-        LETTERS.forEach { letter ->
+        letters.forEach { letter ->
             Box(
                 Modifier.weight(1f).width(LETTER_STRIP_WIDTH).testTag("drawer-letter-$letter")
                     .semantics(mergeDescendants = true) { onClick(label = "Jump to $letter") { jumpTo(letter); true } },
@@ -294,48 +389,54 @@ private fun DrawerHeader(letter: String) {
 }
 
 @Composable
-private fun DrawerAppTile(entry: AppEntry, env: TileEnv, onLaunch: (AppEntry) -> Unit, onLongPress: (AppEntry) -> Unit) {
+private fun DrawerAppTile(entry: AppEntry, env: TileEnv, onLaunch: (AppEntry, Rect?) -> Unit, onLongPress: (AppEntry) -> Unit) {
     val tokens = LocalTokens.current
     val tag = "${entry.key.packageName}-${entry.key.userSerial}"
     val count = env.badges[BadgeCounts.key(entry.key.packageName, entry.key.userSerial)] ?: 0
+    var bounds: Rect? by remember { mutableStateOf(null) }
     Column(
         Modifier.fillMaxWidth().heightIn(min = TILE_MIN_HEIGHT)
             .testTag("drawer-app-$tag")
-            .combinedClickable(onClick = { onLaunch(entry) }, onLongClick = { onLongPress(entry) })
-            .semantics { contentDescription = drawerTalkBack(entry, env.badgeStyle, count) }
+            .onGloballyPositioned {
+                bounds = it.boundsInWindow().let { r -> Rect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt()) }
+            }
+            .combinedClickable(onClick = { onLaunch(entry, bounds) }, onLongClick = { onLongPress(entry) })
+            .semantics(mergeDescendants = true) { contentDescription = drawerTalkBack(entry, env.badgeStyle, count) }
             .padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Box(Modifier.size(TILE_ICON)) {
             AppImage(entry.key, TILE_ICON, env.icons)
-            profileMark(entry.profile)?.let { (mark, spoken) ->
+            profileMark(entry.profile)?.let { mark ->
                 Text(
                     mark,
                     Modifier.align(Alignment.BottomStart).testTag("drawer-profile-$tag")
                         .background(tokens.accentAlt, CircleShape).padding(horizontal = 4.dp)
-                        .semantics { contentDescription = spoken },
+                        // The tile's description already says the profile: this mark is only a picture of it.
+                        .clearAndSetSemantics {},
                     color = onAccent(tokens.accentAlt), fontFamily = GhostdeckFonts.mono, fontSize = 9.sp,
                 )
             }
-            NotificationBadge(
-                style = env.badgeStyle, count = count, iconSize = TILE_ICON, tag = "drawer-badge-$tag",
-                modifier = Modifier.align(Alignment.TopEnd),
-            )
+            Box(Modifier.align(Alignment.TopEnd).clearAndSetSemantics {}) {
+                NotificationBadge(
+                    style = env.badgeStyle, count = count, iconSize = TILE_ICON, tag = "drawer-badge-$tag",
+                )
+            }
         }
         Text(
             entry.label,
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().clearAndSetSemantics {},
             color = tokens.text, fontFamily = GhostdeckFonts.ui, fontSize = 11.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
         )
     }
 }
 
-/** The letter shown on a profile mark and what a screen reader calls it; null for personal apps. */
-private fun profileMark(kind: ProfileKind): Pair<String, String>? = when (kind) {
-    ProfileKind.WORK -> "W" to "Work"
-    ProfileKind.PRIVATE -> "P" to "Private"
+/** The letter shown on a profile mark; null for personal apps. The tile's description speaks it. */
+private fun profileMark(kind: ProfileKind): String? = when (kind) {
+    ProfileKind.WORK -> "W"
+    ProfileKind.PRIVATE -> "P"
     else -> null
 }
 
