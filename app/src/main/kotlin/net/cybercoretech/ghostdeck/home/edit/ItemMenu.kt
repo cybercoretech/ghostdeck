@@ -62,9 +62,10 @@ import net.cybercoretech.ghostdeck.ui.theme.LocalTokens
 private val LIST_MAX_HEIGHT: Dp = 360.dp
 
 /**
- * The long-press menu of a home item: the app's shortcuts (rows can be dragged onto the home screen),
- * App info, Remove, Hide and the swipe-up action picker. While a shortcut is being dragged [dragging]
- * keeps the menu composed (so the drag gesture survives) but invisible.
+ * The long-press menu of a home item (or a drawer app when [inLayout] is false): the app's shortcuts
+ * (rows can be dragged onto the home screen), App info, Remove, Hide and the swipe-up action picker.
+ * While a shortcut is being dragged [dragging] keeps the menu composed (so the drag gesture survives)
+ * but invisible.
  */
 @Composable
 fun ItemMenu(
@@ -90,6 +91,12 @@ fun ItemMenu(
     onUnstack: () -> Unit = {},
     /** Folders: asks for a new name. */
     onRename: () -> Unit = {},
+    /**
+     * Whether [item] is a real home item. A drawer app is not in the layout: Remove, Hide, the swipe-up
+     * action and shortcut dragging would silently do nothing (or edit home behind the drawer), so only
+     * the rows that apply are shown.
+     */
+    inLayout: Boolean = true,
 ) {
     val tokens = LocalTokens.current
     val alpha = rememberSheetAlpha()
@@ -116,11 +123,12 @@ fun ItemMenu(
                         title, Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() }.testTag("item-menu-title"),
                         color = tokens.text, fontFamily = GhostdeckFonts.display, fontWeight = FontWeight.SemiBold, fontSize = 18.sp,
                     )
-                    if (item is AppItem) shortcuts.take(MAX_SHORTCUTS).forEach { shortcut ->
+                    if (item is AppItem && inLayout) shortcuts.take(MAX_SHORTCUTS).forEach { shortcut ->
                         ShortcutRow(shortcut, onLaunchShortcut, onShortcutDragStart, onShortcutDrag, onShortcutDragEnd)
                     }
                     if (item is AppItem) MenuRow("App info", "menu-app-info", onAppInfo)
-                    if (item is AppItem || item is ShortcutItem) MenuRow("Swipe-up action…", "menu-swipe", { picking = true })
+                    if (inLayout && (item is AppItem || item is ShortcutItem)) MenuRow("Swipe-up action…", "menu-swipe", { picking = true })
+                    // Hide works from the drawer too: it hides the app everywhere, like the picker's Hide.
                     if (item is AppItem) MenuRow("Hide", "menu-hide", onHide)
                     val visibility = when (item) {
                         is TileItem -> item.visibility
@@ -133,7 +141,7 @@ fun ItemMenu(
                     }
                     if (item is StackItem) MenuRow("Take this widget out", "menu-unstack", onUnstack)
                     if (item is FolderItem) MenuRow("Rename", "menu-rename", onRename)
-                    MenuRow("Remove", "menu-remove", onRemove, danger = true)
+                    if (inLayout) MenuRow("Remove", "menu-remove", onRemove, danger = true)
                 }
             }
         }

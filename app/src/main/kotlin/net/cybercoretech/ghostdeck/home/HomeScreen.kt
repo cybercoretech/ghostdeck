@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.Flow
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.layout.onSizeChanged
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -93,6 +94,7 @@ import net.cybercoretech.ghostdeck.home.edit.EditSession
 import net.cybercoretech.ghostdeck.home.edit.ItemMenu
 import net.cybercoretech.ghostdeck.home.edit.MIN_TOUCH
 import net.cybercoretech.ghostdeck.home.edit.editGestures
+import net.cybercoretech.ghostdeck.home.drawer.AppDrawer
 import net.cybercoretech.ghostdeck.model.AppItem
 import net.cybercoretech.ghostdeck.model.AppKey
 import net.cybercoretech.ghostdeck.model.ItemIds
@@ -135,7 +137,11 @@ private const val EDGE_DP = 40
 private const val EDGE_TICK_MS = 100L
 private const val EDGE_HOLD_MS = 500L
 
-private data class MenuTarget(val itemId: String)
+/** What the item menu is open on: a home item (looked up in the layout) or a drawer app (which is not in it). */
+private sealed interface MenuTarget {
+    data class Home(val itemId: String) : MenuTarget
+    data class Drawer(val item: Item) : MenuTarget
+}
 
 /**
  * The home screen. It paints no opaque ground: the window shows the wallpaper and the orbs sit translucently over it.
@@ -186,8 +192,15 @@ fun HomeScreen(
         var showWidgetPicker by remember { mutableStateOf(false) }
         var rootWidth by remember { mutableIntStateOf(0) }
         var panelOpen by remember { mutableStateOf(false) }
+        var drawerOpen by rememberSaveable { mutableStateOf(false) }
         val panelEnabled = state.prefs.leftPanel && !state.editing
         if (!panelEnabled && panelOpen) panelOpen = false
+        // One source of truth for "a layer is open over home": every gesture and edit path asks this
+        // instead of repeating (and drifting from) its own list.
+        val overlayOpen = {
+            menu != null || showPicker || showWidgetPicker || openFolderId != null ||
+                panelOpen || renaming != null || drawerOpen
+        }
 
         // isSystemApp is a binder call: it is answered from a cache that fills off the main thread when editing starts.
         // Until an app is known it counts as not uninstallable (the safe answer).
@@ -235,12 +248,12 @@ fun HomeScreen(
         }
         val callbacks = rememberUpdatedState(
             EditCallbacks(
-                enabled = menu == null && !showPicker && !showWidgetPicker && !panelOpen && openFolderId == null && renaming == null,
-                allowEmptyLongPress = menu == null && !showPicker && !showWidgetPicker && openFolderId == null && !panelOpen,
+                enabled = !overlayOpen(),
+                allowEmptyLongPress = !overlayOpen(),
                 grid = state.layout.grid,
                 fineByDefault = state.prefs.fineGrid,
                 resolve = { state.layout.findItem(it) },
-                onItemLongPress = { menu = MenuTarget(it.id) },
+                onItemLongPress = { menu = MenuTarget.Home(it.id) },
                 onDragStart = {
                     menu = null
                     openFolderId = null
@@ -284,6 +297,7 @@ fun HomeScreen(
                 showPicker = false
                 showWidgetPicker = false
                 panelOpen = false
+                drawerOpen = false
                 if (latestEditing) latestDoneEditing()
                 if (latestReduceMotion) pagerState.scrollToPage(0) else pagerState.animateScrollToPage(0)
             }
@@ -297,11 +311,12 @@ fun HomeScreen(
                 if (latestReduceMotion) pagerState.scrollToPage(target) else pagerState.animateScrollToPage(target)
             }
         }
-        // Back closes the topmost layer: rename dialog, item menu, picker, folder sheet, then edit mode.
+        // Back closes the topmost layer: item menu, rename dialog, picker, folder sheet, then edit mode.
+        // The drawer owns Back itself (AppDrawer's BackHandler), disabled while the menu is over it.
         BackHandler(enabled = renaming != null || menu != null || showPicker || showWidgetPicker || openFolderId != null || state.editing) {
             when {
-                renaming != null -> renaming = null
                 menu != null -> menu = null
+                renaming != null -> renaming = null
                 showPicker -> showPicker = false
                 showWidgetPicker -> showWidgetPicker = false
                 openFolderId != null -> openFolderId = null
@@ -336,7 +351,7 @@ fun HomeScreen(
                 apps = state.apps, unavailableUsers = state.unavailableUsers, profiles = state.profiles, swipeMarks = state.prefs.swipeMarks, gridBounds = state.prefs.debugGridBounds, badges = state.badges,
                 badgeStyle = state.prefs.badgeStyle,
                 launcher = launcher, icons = icons,
-                openFolder = { openFolderId = it.id }, showShortcuts = { menu = MenuTarget(it.id) },
+                openFolder = { openFolderId = it.id }, showShortcuts = { menu = MenuTarget.Home(it.id) },
                 geometry = session.geometry, draggingId = draggingId,
                 shownTiles = shownTiles, onTileComposed = onTileComposed,
                 widgets = registry, editing = state.editing, reduceMotion = reduceMotion,
@@ -361,7 +376,7 @@ fun HomeScreen(
         val thresholdPx = with(LocalDensity.current) { PAGE_SWIPE_DP.dp.toPx() }
         Box(
             Modifier.fillMaxSize().onSizeChanged { rootWidth = it.width }.editGestures(session, callbacks)
-                .leftPanelSwipe(enabled = panelEnabled && !panelOpen, thresholdPx = thresholdPx * 2) {
+                .leftPanelSwipe(enabled = panelEnabled && !overlayOpen(), thresholdPx = thresholdPx * 2) {
                     // Only from the first page, at rest: elsewhere a right swipe pages back as usual.
                     if (pagerState.currentPage == 0 && pagerState.currentPageOffsetFraction == 0f) panelOpen = true
                 }
@@ -370,7 +385,15 @@ fun HomeScreen(
                 detectVerticalDragGestures(
                     onDragStart = { total = 0f },
                     onDragEnd = {
-                        if (total <= -thresholdPx) onSwipeUp() else if (total >= thresholdPx) onSwipeDown()
+                        if (drawerOpen) {
+                            // A downward drag on the open drawer closes it (spec Goal), and must not
+                            // reach home's swipe-down. The menu over it owns its own gestures.
+                            if (menu == null && total >= thresholdPx) drawerOpen = false
+                        } else if (total <= -thresholdPx) {
+                            // Nothing else open: the upward page swipe is the drawer's gesture.
+                            if (!latestEditing && !overlayOpen()) drawerOpen = true
+                            onSwipeUp()
+                        } else if (total >= thresholdPx) onSwipeDown()
                     },
                 ) { change, dy ->
                     total += dy
@@ -407,6 +430,22 @@ fun HomeScreen(
                 if (pageCount > 1) PageDots(pagerState, pageCount, tokens)
                 Dock(state.layout.dock, env)
             }
+            if (drawerOpen) {
+                AppDrawer(
+                    apps = remember(state.apps, state.unavailableUsers) { CatalogState(state.apps, state.unavailableUsers).visibleApps() },
+                    hidden = state.layout.hidden,
+                    env = env,
+                    onLaunch = { entry, bounds ->
+                        launcher.launch(entry.key, bounds)
+                        // Launching an app leaves the drawer (spec Goal).
+                        drawerOpen = false
+                    },
+                    onLongPress = { menu = MenuTarget.Drawer(AppItem(ItemIds.new(), it.key)) },
+                    onClose = { drawerOpen = false },
+                    backEnabled = menu == null,
+                    grid = state.layout.grid,
+                )
+            }
             state.loadIssue?.let { LoadIssueBanner(it, onDismissIssue, Modifier.align(Alignment.TopCenter)) }
             (openFolderId?.let { state.layout.findItem(it) } as? FolderItem)?.let { folder ->
                 // When its profile locks and every child goes hidden, the sheet must not stay up empty.
@@ -418,7 +457,10 @@ fun HomeScreen(
                 )
             }
             menu?.let { target ->
-                val item = state.layout.findItem(target.itemId)
+                val item = when (target) {
+                    is MenuTarget.Home -> state.layout.findItem(target.itemId)
+                    is MenuTarget.Drawer -> target.item
+                }
                 if (item == null) {
                     LaunchedEffect(target) { menu = null }
                 } else {
@@ -428,6 +470,8 @@ fun HomeScreen(
                         onLayoutChange = onLayoutChange, onOutcome = ::handle, onClose = { menu = null },
                         onStartEditing = { if (!state.editing) onEmptyLongPress() },
                         onRename = { renaming = item as? FolderItem; menu = null },
+                        // A drawer app is not in the layout: the menu must not offer home-only actions.
+                        inLayout = target is MenuTarget.Home,
                     )
                 }
             }
@@ -560,6 +604,7 @@ private fun ItemMenuHost(
     onClose: () -> Unit,
     onStartEditing: () -> Unit,
     onRename: () -> Unit,
+    inLayout: Boolean = true,
 ) {
     val layout = state.layout
     val ownerKey = when (item) {
@@ -616,6 +661,7 @@ private fun ItemMenuHost(
         },
         onDismiss = onClose,
         onRename = onRename,
+        inLayout = inLayout,
     )
 }
 

@@ -337,6 +337,139 @@ class EditModeTest {
         rule.onAllNodesWithTag("folder-sheet").assertCountEquals(0)
     }
 
+    // ---- App drawer -------------------------------------------------------
+
+    @Test fun swipeUpOnHomeOpensTheDrawer() {
+        show()
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        rule.onNodeWithTag("app-drawer").assertIsDisplayed()
+    }
+
+    @Test fun backClosesTheDrawerBeforeLeavingHome() {
+        show()
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        rule.onNodeWithTag("app-drawer").assertIsDisplayed()
+        pressBack()
+        rule.onAllNodesWithTag("app-drawer").assertCountEquals(0)
+        assertEquals("the first Back only closed the drawer", 0, done)
+    }
+
+    @Test fun swipeUpDoesNotOpenTheDrawerInEditModeOrWithASheet() {
+        val folder = FolderItem("f", "Stuff", listOf(AppItem("fa", key("alpha")), AppItem("fb", key("beta"))))
+        var editing by androidx.compose.runtime.mutableStateOf(true)
+        val pack = ThemeRepository(ctx).load("ghostdeck")
+        rule.setContent {
+            HomeScreen(
+                state = HomeUiState(Layout(pages = listOf(Page(listOf(Placed(folder, cell(0, 0)))))), apps, emptySet(), editing = editing),
+                pack = pack, launcher = launcher, icons = FakeIcons(), homePresses = emptyFlow(),
+                onPageChanged = {}, onSwipeUp = {}, onSwipeDown = {}, widgets = widgetRegistry,
+            )
+        }
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        rule.onAllNodesWithTag("app-drawer").assertCountEquals(0)
+
+        editing = false
+        rule.waitForIdle()
+        rule.onNodeWithText("Stuff").performClick()
+        rule.onNodeWithTag("folder-sheet").assertIsDisplayed()
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        rule.onAllNodesWithTag("app-drawer").assertCountEquals(0)
+
+        // Positive control: once the sheet is gone the same swipe does open it.
+        pressBack()
+        rule.onAllNodesWithTag("folder-sheet").assertCountEquals(0)
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        rule.onNodeWithTag("app-drawer").assertIsDisplayed()
+    }
+
+    @Test fun longPressInTheDrawerDoesNotEnterEditMode() {
+        show()
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        rule.onNodeWithTag("app-drawer").assertIsDisplayed()
+        rule.onNodeWithTag("app-drawer").performTouchInput { down(Offset(width * 0.5f, height * 0.05f)) }
+        rule.mainClock.advanceTimeBy(800)
+        rule.onNodeWithTag("app-drawer").performTouchInput { up() }
+        assertEquals(0, editTriggered)
+    }
+
+    @Test fun swipeDownWithTheDrawerOpenDoesNotReachHome() {
+        var swipeDowns = 0
+        val pack = ThemeRepository(ctx).load("ghostdeck")
+        rule.setContent {
+            HomeScreen(
+                state = HomeUiState(layout, apps, emptySet()),
+                pack = pack, launcher = launcher, icons = FakeIcons(), homePresses = emptyFlow(),
+                onPageChanged = {}, onSwipeUp = {}, onSwipeDown = { swipeDowns++ }, widgets = widgetRegistry,
+            )
+        }
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        rule.onNodeWithTag("app-drawer").assertIsDisplayed()
+        // The drawer's own margin: not the scrolling grid, not the letter strip - only the scrim is there.
+        rule.onNodeWithTag("app-drawer").performTouchInput {
+            down(Offset(2f, 100f))
+            moveBy(Offset(0f, 100f))
+            moveBy(Offset(0f, 100f))
+            moveBy(Offset(0f, 100f))
+            up()
+        }
+        assertEquals("the drawer owns its touch surface", 0, swipeDowns)
+        rule.onAllNodesWithTag("app-drawer").assertCountEquals(0)
+    }
+
+    @Test fun launchingAnAppFromTheDrawerClosesIt() {
+        show()
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        rule.onNodeWithTag("app-drawer").assertIsDisplayed()
+        rule.onNodeWithTag("drawer-app-com.alpha-0").performClick()
+        assertEquals(listOf(key("alpha")), launcher.launched)
+        assertNotNull("the tile's bounds go with the launch", launcher.launchBounds.single())
+        rule.onAllNodesWithTag("app-drawer").assertCountEquals(0)
+    }
+
+    @Test fun drawerMenuOnlyOffersRowsThatApply() {
+        val slack = key("slack")
+        show(
+            layout = Layout(pages = listOf(Page(listOf(Placed(AppItem("a", slack), cell(0, 0)))))),
+            apps = mapOf(slack to AppEntry(slack, "Slack", ProfileKind.PERSONAL)),
+        )
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        longPressAndDrag("drawer-app-com.slack-0", null)
+        rule.onNodeWithTag("item-menu").assertIsDisplayed()
+        rule.onNodeWithTag("menu-app-info").assertIsDisplayed()
+        rule.onNodeWithTag("menu-hide").assertIsDisplayed()
+        rule.onAllNodesWithTag("menu-remove").assertCountEquals(0)
+        rule.onAllNodesWithTag("menu-swipe").assertCountEquals(0)
+        assertEquals("no edit session starts behind the drawer", 0, editTriggered)
+    }
+
+    @Test fun drawerLongPressOpensTheItemMenuForThatApp() {
+        val slack = key("slack")
+        // The home tile carries a custom label: the menu must show the drawer app's catalog label, not this one.
+        show(
+            layout = Layout(pages = listOf(Page(listOf(Placed(AppItem("a", slack, customLabel = "Home Slack"), cell(0, 0)))))),
+            apps = mapOf(slack to AppEntry(slack, "Slack", ProfileKind.PERSONAL)),
+        )
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        rule.onNodeWithTag("app-drawer").assertIsDisplayed()
+        longPressAndDrag("drawer-app-com.slack-0", null)
+        rule.onNodeWithTag("item-menu").assertIsDisplayed()
+        rule.onNodeWithTag("item-menu-title", useUnmergedTree = true).assertTextEquals("Slack")
+    }
+
+    @Test fun menuCloseKeepsTheDrawerOpen() {
+        val slack = key("slack")
+        show(
+            layout = Layout(pages = listOf(Page(listOf(Placed(AppItem("a", slack), cell(0, 0)))))),
+            apps = mapOf(slack to AppEntry(slack, "Slack", ProfileKind.PERSONAL)),
+        )
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        longPressAndDrag("drawer-app-com.slack-0", null)
+        rule.onNodeWithTag("item-menu").assertIsDisplayed()
+        pressBack()
+        rule.onAllNodesWithTag("item-menu").assertCountEquals(0)
+        rule.onNodeWithTag("app-drawer").assertIsDisplayed()
+    }
+
     @Test fun folderMenuRenamesTheFolder() {
         val folder = FolderItem("f", "Stuff", listOf(AppItem("fa", key("alpha")), AppItem("fb", key("beta"))))
         val folderLayout = Layout(pages = listOf(Page(listOf(Placed(folder, cell(0, 0))))))

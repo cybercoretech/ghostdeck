@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,9 +37,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -57,7 +54,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -81,9 +77,7 @@ import net.cybercoretech.ghostdeck.model.ShortcutItem
 import net.cybercoretech.ghostdeck.model.StackItem
 import net.cybercoretech.ghostdeck.model.TileItem
 import net.cybercoretech.ghostdeck.model.ShowShortcuts
-import net.cybercoretech.ghostdeck.model.isOn
 import net.cybercoretech.ghostdeck.platform.AppLauncher
-import net.cybercoretech.ghostdeck.theme.Contrast
 import net.cybercoretech.ghostdeck.ui.theme.GhostdeckFonts
 import net.cybercoretech.ghostdeck.ui.theme.LocalMotionPolicy
 import net.cybercoretech.ghostdeck.ui.theme.LocalTokens
@@ -95,15 +89,8 @@ private const val STAGGER_MS = 20L
 private const val STAGGER_CAP_MS = 200L
 private const val UNAVAILABLE_ALPHA = 0.4f
 private const val DRAGGING_ALPHA = 0.25f
-private val BADGE_DOT_SIZE = 8.dp
 private val BADGE_DOT_TOP = 4.dp
 private val BADGE_DOT_END = 8.dp
-private val BADGE_MIN_SIZE = 16.dp
-private val BADGE_H_PAD = 4.dp
-private val BADGE_V_PAD = 1.dp
-
-/** Counts above this read "99+": a pill has to stay pill-sized. */
-const val MAX_BADGE = 99
 
 /** What every tile needs from the home screen. */
 data class TileEnv(
@@ -353,12 +340,8 @@ fun AppIcon(
             }
         }
     } else Modifier
-    // What the badge says, or null when no badge is drawn. Off draws nothing even if counts arrived.
-    val badgeNote = when {
-        !badgeStyle.isOn || badgeCount <= 0 -> null
-        badgeStyle == BadgeStyle.NUMERIC -> "$badgeCount notification${if (badgeCount == 1) "" else "s"}"
-        else -> "has notifications"
-    }
+    // What the badge says, label included, or null when no badge is drawn. Off draws nothing even if counts arrived.
+    val badgeNote = badgeTalkBack(label, badgeStyle, badgeCount)
     Box(
         modifier
             .testTag("item-$id")
@@ -369,7 +352,7 @@ fun AppIcon(
             .then(
                 if (showLabel && badgeNote == null && announce == null) Modifier
                 else Modifier.semantics {
-                    if (badgeNote != null || !showLabel) contentDescription = if (badgeNote != null) "$label, $badgeNote" else label
+                    if (badgeNote != null || !showLabel) contentDescription = badgeNote ?: label
                     if (announce != null) stateDescription = announce
                 },
             )
@@ -399,59 +382,16 @@ fun AppIcon(
         }
         // DOT is the quiet default; NUMERIC spells the count out on a pill.
         if (badgeNote != null) {
-            Box(Modifier.align(Alignment.TopEnd).padding(top = BADGE_DOT_TOP, end = BADGE_DOT_END)) {
-                BadgeMark(id, badgeCount, badgeStyle, iconSize)
-            }
+            NotificationBadge(
+                style = badgeStyle, count = badgeCount, iconSize = iconSize, tag = "badge-$id",
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = BADGE_DOT_TOP, end = BADGE_DOT_END),
+            )
         }
         // Overlaid at the bottom edge so it never competes with the label for height.
         if (swipeUp != null && showSwipeMark) {
             Box(Modifier.align(Alignment.BottomCenter).testTag("swipe-mark-$id").size(4.dp).background(tokens.accent, CircleShape))
         }
     }
-}
-
-/** The badge itself: a dot for [BadgeStyle.DOT], a capped count pill for [BadgeStyle.NUMERIC]. */
-@Composable
-private fun BadgeMark(id: String, count: Int, style: BadgeStyle, iconSize: Dp) {
-    val tokens = LocalTokens.current
-    when (style) {
-        BadgeStyle.OFF -> Unit
-        BadgeStyle.DOT -> Box(
-            Modifier.testTag("badge-$id").size(BADGE_DOT_SIZE).background(tokens.accent, CircleShape),
-        )
-        BadgeStyle.NUMERIC -> Box(
-            Modifier.testTag("badge-$id").defaultMinSize(BADGE_MIN_SIZE, BADGE_MIN_SIZE)
-                .background(tokens.accent, RoundedCornerShape(50)).padding(horizontal = BADGE_H_PAD, vertical = BADGE_V_PAD),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                if (count > MAX_BADGE) "99+" else "$count",
-                Modifier.testTag("badge-count-$id"),
-                color = onAccent(tokens.accent),
-                fontFamily = GhostdeckFonts.ui,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = badgeFontSize(count, iconSize, LocalDensity.current.fontScale),
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
-    }
-}
-
-/**
- * The pill's text size: smaller as digits are added, capped by the icon it sits on, and divided by the
- * font scale so a large system font cannot grow the badge past the icon (it is a mark, not prose).
- */
-internal fun badgeFontSize(count: Int, iconSize: Dp, fontScale: Float = 1f): TextUnit {
-    val digits = if (count > MAX_BADGE) 3 else "$count".length
-    val base = when (digits) { 1 -> 10f; 2 -> 9f; else -> 8f }
-    return (minOf(base, iconSize.value * 0.22f) / fontScale.coerceAtLeast(1f)).sp
-}
-
-/** Black or white, whichever reads better on [background] (WCAG contrast). */
-internal fun onAccent(background: Color): Color {
-    val rgb = background.toArgb() and 0xFFFFFF
-    return if (Contrast.ratio(rgb, 0x000000) >= Contrast.ratio(rgb, 0xFFFFFF)) Color.Black else Color.White
 }
 
 private class CoordsHolder {
