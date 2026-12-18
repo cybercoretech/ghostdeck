@@ -1,0 +1,84 @@
+package net.cybercoretech.ghostdeck.search
+
+/** What the Command Bar's text means (design §5.4). Anything that isn't a verb is [FreeText]. */
+sealed interface ParsedQuery {
+    data class FreeText(val text: String) : ParsedQuery
+    data class Timer(val seconds: Int, val text: String) : ParsedQuery
+    data class Alarm(val hour: Int, val minute: Int, val text: String) : ParsedQuery
+    data class Web(val text: String) : ParsedQuery
+    /** "=" prefix forces the calculator. */
+    data class Calc(val text: String) : ParsedQuery
+    /** A verb that parses but arrives in a later milestone ("deck car" -> M4). */
+    data class Reserved(val verb: String, val milestone: String) : ParsedQuery
+    /** "apps": the Recent + A-Z apps view. */
+    data object AppsView : ParsedQuery
+}
+
+object QueryParser {
+    private val RESERVED = mapOf("deck" to "M4", "pin" to "M4", "unpin" to "M4", "why" to "M4")
+    /** Verbs offered as hints, with the trailing space for those that take arguments. */
+    private val HINTED = listOf("timer ", "alarm ", "apps")
+    /** AlarmClock.EXTRA_LENGTH accepts 1..86400 seconds. */
+    private const val MAX_TIMER_SECONDS = 86_400
+    private val DURATION_PART = Regex("""(\d+)\s*([a-z]*)""")
+    private val TIME = Regex("""^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$""")
+
+    fun parse(raw: String): ParsedQuery {
+        val text = raw.trim()
+        val lower = text.lowercase()
+        if (lower == "apps") return ParsedQuery.AppsView
+        if (text.startsWith("?")) text.drop(1).trim().takeIf { it.isNotEmpty() }?.let { return ParsedQuery.Web(it) }
+        if (text.startsWith("=")) text.drop(1).trim().takeIf { it.isNotEmpty() }?.let { return ParsedQuery.Calc(it) }
+        val verb = lower.substringBefore(' ')
+        val rest = lower.substringAfter(' ', "").trim()
+        RESERVED[verb]?.let { return ParsedQuery.Reserved(verb, it) }
+        when (verb) {
+            "timer" -> duration(rest)?.let { return ParsedQuery.Timer(it, text) }
+            "alarm" -> time(rest)?.let { (h, m) -> return ParsedQuery.Alarm(h, m, text) }
+        }
+        return ParsedQuery.FreeText(text)
+    }
+
+    /** Seconds for "10m", "1h30m", "90s", "10 min" or a bare "10" (minutes); null when it isn't a duration. */
+    private fun duration(text: String): Int? {
+        if (text.isEmpty()) return null
+        val parts = DURATION_PART.findAll(text).toList()
+        if (parts.joinToString("") { it.value }.replace(" ", "") != text.replace(" ", "")) return null
+        var total = 0L
+        for (p in parts) {
+            val n = p.groupValues[1].toLongOrNull() ?: return null
+            val unit = when (p.groupValues[2]) {
+                "" -> if (parts.size == 1) 60 else return null
+                "h", "hr", "hrs", "hour", "hours" -> 3600
+                "m", "min", "mins", "minute", "minutes" -> 60
+                "s", "sec", "secs", "second", "seconds" -> 1
+                else -> return null
+            }
+            total += n * unit
+            if (total > MAX_TIMER_SECONDS) return null
+        }
+        return total.toInt().takeIf { it > 0 }
+    }
+
+    /** (hour, minute) for "6:30", "18:05", "6:30pm", "12am"; null when out of range. */
+    private fun time(text: String): Pair<Int, Int>? {
+        val m = TIME.matchEntire(text) ?: return null
+        var hour = m.groupValues[1].toInt()
+        val minute = m.groupValues[2].ifEmpty { "0" }.toInt()
+        if (minute > 59) return null
+        when (m.groupValues[3]) {
+            "am" -> { if (hour !in 1..12) return null; if (hour == 12) hour = 0 }
+            "pm" -> { if (hour !in 1..12) return null; if (hour != 12) hour += 12 }
+            else -> if (hour > 23) return null
+        }
+        return hour to minute
+    }
+
+    /** The rest of the one hinted verb [raw] is a strict prefix of ("tim" -> "er "), else null. */
+    fun hint(raw: String): String? {
+        val text = raw.trimStart().lowercase()
+        if (text.isEmpty() || text.contains(' ')) return null
+        val matches = HINTED.filter { it.trimEnd().startsWith(text) && it.trimEnd() != text }
+        return matches.singleOrNull()?.removePrefix(text)
+    }
+}
