@@ -253,7 +253,7 @@ fun AppDrawer(
                 // The letter the finger is on, so a scrub across a 48 dp strip stays legible.
                 scrubLetter?.let { letter ->
                     Box(
-                        Modifier.align(Alignment.Center).size(72.dp)
+                        Modifier.align(Alignment.Center).size(72.dp).testTag("drawer-scrub-bubble")
                             .background(tokens.glass.copy(alpha = tokens.glassAlpha), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
