@@ -13,10 +13,20 @@ data class Match(val quality: Double, val kind: MatchKind, val matched: String)
 /** An alias match scores its band times this, so the real label wins a tie. */
 internal const val ALIAS_DISCOUNT = 0.9
 
+/** A label or alias normalised once at index time, so a keystroke only compares strings. */
+internal class Prepared(val text: String) {
+    val normalized: String = normalize(text)
+    val words: List<String> = normalized.split(' ')
+    val initials: String = words.joinToString("") { it.take(1) }
+}
+
 object Matcher {
     /** The best match of [query] against [label] or any of [aliases]; null when nothing matches. */
-    fun match(query: String, label: String, aliases: List<String> = emptyList()): Match? {
-        val q = normalize(query)
+    fun match(query: String, label: String, aliases: List<String> = emptyList()): Match? =
+        matchPrepared(normalize(query), Prepared(label), aliases.map(::Prepared))
+
+    /** [q] is already normalised; the engine calls this with targets prepared at index time. */
+    internal fun matchPrepared(q: String, label: Prepared, aliases: List<Prepared> = emptyList()): Match? {
         if (q.isEmpty()) return null
         var best = matchOne(q, label)
         for (alias in aliases) {
@@ -27,21 +37,20 @@ object Matcher {
         return best
     }
 
-    private fun matchOne(q: String, target: String): Match? {
-        val t = normalize(target)
+    private fun matchOne(q: String, target: Prepared): Match? {
+        val t = target.normalized
         if (t.isEmpty()) return null
-        if (q == t) return Match(1.0, MatchKind.EXACT, target)
-        if (t.startsWith(q)) return Match(0.90 + 0.09 * q.length / t.length, MatchKind.PREFIX, target)
-        val words = t.split(' ')
+        if (q == t) return Match(1.0, MatchKind.EXACT, target.text)
+        if (t.startsWith(q)) return Match(0.90 + 0.09 * q.length / t.length, MatchKind.PREFIX, target.text)
+        val words = target.words
         words.drop(1).filter { it.startsWith(q) }.maxByOrNull { q.length.toDouble() / it.length }?.let {
-            return Match(0.80 + 0.09 * q.length / it.length, MatchKind.WORD_PREFIX, target)
+            return Match(0.80 + 0.09 * q.length / it.length, MatchKind.WORD_PREFIX, target.text)
         }
-        if (words.size >= 2 && q.length >= 2 && !q.contains(' ')) {
-            val initials = words.joinToString("") { it.take(1) }
-            if (initials.startsWith(q)) return Match(0.75, MatchKind.INITIALS, target)
+        if (words.size >= 2 && q.length >= 2 && !q.contains(' ') && target.initials.startsWith(q)) {
+            return Match(0.75, MatchKind.INITIALS, target.text)
         }
-        subsequence(q.replace(" ", ""), t)?.let { return Match(it, MatchKind.SUBSEQUENCE, target) }
-        return typoQuality(q, t)?.let { Match(it, MatchKind.TYPO, target) }
+        subsequence(q.replace(" ", ""), t)?.let { return Match(it, MatchKind.SUBSEQUENCE, target.text) }
+        return typoQuality(q, t)?.let { Match(it, MatchKind.TYPO, target.text) }
     }
 
     /**
