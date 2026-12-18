@@ -244,6 +244,15 @@ class AppDrawerTest {
         rule.onNodeWithTag("drawer-header-…").assertIsDisplayed()
     }
 
+    @Test fun aCancelledScrubClearsTheBubble() {
+        drawer(manyApps())
+        rule.onNodeWithTag("drawer-letter-M").performTouchInput { down(center) }
+        rule.onNodeWithTag("drawer-scrub-bubble").assertIsDisplayed()
+        // The system can take the gesture away (a notification shade pull, the drawer closing): no lift arrives.
+        rule.onNodeWithTag("drawer-letter-M").performTouchInput { cancel() }
+        rule.onAllNodesWithTag("drawer-scrub-bubble").assertCountEquals(0)
+    }
+
     @Test fun theStripReachesANonLatinSection() {
         drawer(listOf(entry("Ωmega"), entry("Alpha")))
         rule.onNodeWithTag("drawer-letter-Ω").performClick()
