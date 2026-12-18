@@ -41,7 +41,7 @@ object Matcher {
             if (initials.startsWith(q)) return Match(0.75, MatchKind.INITIALS, target)
         }
         subsequence(q.replace(" ", ""), t)?.let { return Match(it, MatchKind.SUBSEQUENCE, target) }
-        return typo(q, t)?.let { Match(it, MatchKind.TYPO, target) }
+        return typoQuality(q, t)?.let { Match(it, MatchKind.TYPO, target) }
     }
 
     /**
@@ -68,8 +68,4 @@ object Matcher {
         val s = (0.5 * coverage + 0.3 * starts + 0.2 * tightness).coerceIn(0.0, 1.0)
         return 0.40 + 0.34 * s
     }
-
-    /** Typo fallback (Task 2); none yet. */
-    @Suppress("UNUSED_PARAMETER")
-    private fun typo(q: String, t: String): Double? = null
 }
