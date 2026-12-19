@@ -33,6 +33,8 @@ object Grouper {
     private val PURPOSE_ORDER: List<Pair<String, Set<String>>> = listOf(
         "games" to setOf("games"),
         "maps" to setOf("maps"),
+        // Before Social: Play files browsers under "Communication", which Android reports as CATEGORY_SOCIAL.
+        "tools" to setOf("browser"),
         "social" to setOf("social", "messaging", "email", "phone", "contacts"),
         "media" to setOf("music", "video", "gallery", "camera", "video_capture", "news"),
         "work" to setOf("calendar", "productivity", "pdf"),

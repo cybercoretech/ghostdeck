@@ -64,6 +64,13 @@ class GrouperTest {
         assertEquals("other", Grouper.purposeOf(emptySet()))
     }
 
+    @Test fun browserBeatsPlayCommunicationCategory() {
+        // Play files browsers under "Communication", which Android reports as CATEGORY_SOCIAL.
+        assertEquals("tools", Grouper.purposeOf(setOf("social", "browser")))
+        assertEquals("tools", Grouper.purposeOf(setOf("social", "browser", "pdf")))
+        assertEquals("social", Grouper.purposeOf(setOf("social")))
+    }
+
     @Test fun everyAppIsInExactlyOnePurposeGroup() {
         val rnd = Random(7)
         val all = listOf("games", "maps", "social", "music", "pdf", "clock", "browser", "camera")
