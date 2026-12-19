@@ -42,6 +42,8 @@ data class SearchKnowledge(
     val corrections: List<Correction>,
     val queries: List<String>,
     val usagePackages: Int,
+    /** A readable name for each correction's target ("Signal", "Ghostdeck settings"), never its id. */
+    val targetLabels: Map<String, String> = emptyMap(),
 )
 
 private const val TOP_PER_PART = 3
@@ -65,5 +67,19 @@ fun searchKnowledge(signals: SearchSignals, labels: Map<String, String>, now: Lo
         corrections = signals.corrections.sortedByDescending { correctionWeight(it, now) },
         queries = signals.queries.reversed(),
         usagePackages = signals.usage.size,
+        targetLabels = signals.corrections.map { it.target }.distinct().associateWith { targetLabel(it, labels) },
     )
+}
+
+/** Result ids are `app:<signalKey>`, `setting:<TARGET>` and `shortcut:<package>/<id>/<user>` (SearchEngine). */
+private fun targetLabel(target: String, labels: Map<String, String>): String {
+    val rest = target.substringAfter(':')
+    val pkg = rest.substringBefore('/')
+    val appLabel = labels.entries.firstOrNull { it.key.substringBefore('/') == pkg }?.value
+    return when (target.substringBefore(':')) {
+        "app" -> labels[rest] ?: pkg
+        "setting" -> rest.lowercase().replaceFirstChar { it.titlecase(Locale.ROOT) } + " settings"
+        "shortcut" -> appLabel?.let { "$it shortcut" } ?: pkg
+        else -> rest
+    }
 }

@@ -50,6 +50,7 @@ class SearchSettingsTest {
         corrections = listOf(correction),
         queries = listOf("maps"),
         usagePackages = 4,
+        targetLabels = mapOf("app:org.signal/Main/0" to "Signal"),
     )
 
     @Before fun setUp() = RobolectricMotion.disableAnimations(ctx)
@@ -126,6 +127,7 @@ class SearchSettingsTest {
         click("search-knows")
         rule.onNodeWithText("Usage Access data for 4 apps", substring = true).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("maps", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("\"sig\" → Signal").performScrollTo().assertIsDisplayed()
         click("remove-correction-0")
         assertEquals(listOf(correction), removed)
     }

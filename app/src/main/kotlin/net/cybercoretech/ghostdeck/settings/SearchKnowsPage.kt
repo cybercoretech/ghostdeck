@@ -100,7 +100,8 @@ internal fun SearchKnowsPage(
         if (k.corrections.isEmpty()) Muted("None. When you pick something below the top result, Ghostdeck remembers it for that search.")
         k.corrections.forEachIndexed { i, c ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                BodyText("\"${c.query}\" → ${c.target.substringAfter(':').substringBefore('/')}", Modifier.weight(1f))
+                val name = k.targetLabels[c.target] ?: c.target.substringAfter(':').substringBefore('/')
+                BodyText("\"${c.query}\" → $name", Modifier.weight(1f))
                 GhostButton("Remove", { onRemoveCorrection(c) }, tag = "remove-correction-$i", contentDescription = "Remove the correction for ${c.query}")
             }
         }

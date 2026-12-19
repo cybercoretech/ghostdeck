@@ -69,4 +69,18 @@ class ExplainTest {
         assertEquals(listOf("y", "x"), k.corrections.map { it.query })
         assertEquals(listOf("two", "one"), k.queries)
     }
+
+    /** The page shows names, never ids: "sig" → Signal, not org.thoughtcrime.securesms. */
+    @Test fun correctionTargetsReadAsNames() {
+        val s = SearchSignals()
+            .recordCorrection("al", "app:${signalKey(a)}", base)
+            .recordCorrection("deck", "setting:GHOSTDECK", base)
+            .recordCorrection("cut", "shortcut:com.a/compose/0", base)
+            .recordCorrection("gone", "app:com.gone/Main/0", base)
+        val k = searchKnowledge(s, mapOf(signalKey(a) to "Alpha"), base, ZoneOffset.UTC)
+        assertEquals("Alpha", k.targetLabels["app:${signalKey(a)}"])
+        assertEquals("Ghostdeck settings", k.targetLabels["setting:GHOSTDECK"])
+        assertEquals("Alpha shortcut", k.targetLabels["shortcut:com.a/compose/0"])
+        assertEquals("com.gone", k.targetLabels["app:com.gone/Main/0"])
+    }
 }
