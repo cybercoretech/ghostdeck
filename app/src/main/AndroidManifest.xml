@@ -20,6 +20,10 @@
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <!-- Command Bar: hands a timer or alarm to the clock app. Normal permission, no prompt. -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- Opt-in (M3b): contact search in the Command Bar. Asked only when the user switches it on or taps "Allow contacts search". -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Opt-in (M3b): "Better suggestions". Special access the user grants in Android's settings; declaring it grants nothing. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 
     <!-- Package visibility for resolving the default dialer, SMS, browser and camera apps. -->
     <queries>
@@ -33,6 +37,24 @@
         <intent><action android:name="android.intent.action.WEB_SEARCH" /></intent>
         <intent><action android:name="android.intent.action.SET_TIMER" /></intent>
         <intent><action android:name="android.intent.action.SET_ALARM" /></intent>
+        <!-- Command Bar (M3b): dial and SMS handoff, and the lexicon's capability probes. -->
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+            <data android:scheme="tel" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="mailto" />
+        </intent>
+        <intent><action android:name="android.media.action.VIDEO_CAPTURE" /></intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/pdf" />
+        </intent>
         <intent><action android:name="org.adw.launcher.THEMES" /></intent>
         <intent><action android:name="com.novalauncher.THEME" /></intent>
         <intent>
