@@ -414,6 +414,7 @@ class MainActivity : ComponentActivity() {
                         searchable, container.shortcutIndex.shortcuts(searchable, force = true),
                         container.lexicon, caps,
                         handoffTargets = container.handoffProbe.targets(searchable),
+                        selfPackage = packageName,
                     )
                 }
             }
@@ -455,6 +456,7 @@ class MainActivity : ComponentActivity() {
                             container.searchEngine.index(
                                 apps, container.shortcutIndex.shortcuts(apps), container.lexicon, container.capabilities.capabilities(apps),
                                 handoffTargets = container.handoffProbe.targets(apps),
+                                selfPackage = packageName,
                             )
                             // Cached for 5 minutes inside AndroidContacts, so opening the bar often costs nothing.
                             if (latestPrefs.searchContacts && container.contacts.granted()) {

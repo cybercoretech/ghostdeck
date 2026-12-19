@@ -14,6 +14,8 @@ import net.cybercoretech.ghostdeck.model.WebSearch
 const val LEXICON_FACTOR = 0.70
 /** Under a strong match, subsequence matches below this quality are dropped. */
 private const val WEAK_SUBSEQUENCE = 0.55
+/** Ghostdeck's own app row: half its match, so "Ghostdeck settings" comes first. */
+private const val SELF_FACTOR = 0.5
 /** Shorter queries never use the lexicon: two letters prefix too many words. */
 private const val LEXICON_MIN_QUERY = 3
 
@@ -33,6 +35,7 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
         val shortcuts: List<IndexedShortcut>,
         val lexicon: List<LexiconWord> = emptyList(),
         val handoff: List<IndexedTarget> = emptyList(),
+        val selfPackage: String? = null,
     )
 
     @Volatile private var current = Index(emptyList(), emptyList())
@@ -57,6 +60,8 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
         capabilities: Map<AppKey, Set<String>> = emptyMap(),
         /** Apps that accept shared text, for `@target text` (AI Handoff, design §5.6). */
         handoffTargets: List<HandoffTarget> = emptyList(),
+        /** Ghostdeck's own package: its app row ranks below "Ghostdeck settings", which is what people want. */
+        selfPackage: String? = null,
     ) {
         val labels = apps.associate { (it.key.packageName to it.key.userSerial) to it.label }
         current = Index(
@@ -64,6 +69,7 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
             shortcuts.mapNotNull { s -> labels[s.packageName to s.userSerial]?.let { IndexedShortcut(s, Prepared(s.label), it) } },
             lexicon.entries.flatMap { e -> e.words.map { LexiconWord(Prepared(it), e.capability) } },
             handoffTargets.map(::IndexedTarget),
+            selfPackage,
         )
     }
 
@@ -107,6 +113,7 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
             val lex = app.capabilities.mapNotNull { lexiconHits[it] }.maxByOrNull { it.quality }
             val m = listOfNotNull(own, lex).maxByOrNull { it.quality } ?: return@forEach
             val key = app.entry.key
+            val self = key.packageName == index.selfPackage
             out.add(m.kind to SearchResult(
                 id = "app:${key.packageName}/${key.className}/${key.userSerial}",
                 title = app.entry.label,
@@ -114,8 +121,8 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
                 kind = ResultKind.APP,
                 action = OpenApp(key),
                 app = app.entry,
-                score = m.quality,
-                reasons = listOf(matchReason(m)),
+                score = if (self) m.quality * SELF_FACTOR else m.quality,
+                reasons = listOfNotNull(matchReason(m), if (self) Reason("self", "Ghostdeck itself, below its settings", SELF_FACTOR) else null),
             ))
         }
         SETTINGS.forEach { (target, prepared) ->

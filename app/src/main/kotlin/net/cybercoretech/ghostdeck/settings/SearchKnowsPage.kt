@@ -54,8 +54,9 @@ internal fun SearchSection(
     val usageSubtitle = if (prefs.searchUsageAccess && !usageAccessGranted) "Not allowed yet: tap to open Usage Access."
     else "Lets Ghostdeck see which days you used each app, including apps opened outside Ghostdeck. Read on the phone only, at most every 15 minutes."
     ToggleRow("Better suggestions (Usage Access)", usageSubtitle, prefs.searchUsageAccess, "setting-search-usage") { on ->
-        if (on && prefs.searchUsageAccess && !usageAccessGranted) {
-            // Already on but not granted: the tap is the way back to the system screen.
+        if (prefs.searchUsageAccess && !usageAccessGranted) {
+            // Already on but not granted: the tap is the way back to the system screen, as the subtitle says,
+            // and must not switch it off (a tap on an on switch reports off).
             onOpenUsageAccess()
             return@ToggleRow
         }

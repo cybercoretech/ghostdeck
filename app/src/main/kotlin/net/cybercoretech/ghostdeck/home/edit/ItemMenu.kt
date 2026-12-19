@@ -104,15 +104,20 @@ fun ItemMenu(
     onMoveToGroup: (() -> Unit)? = null,
     /** Null in usage groups: they describe use, so there is nothing to remove the app from. */
     onRemoveFromGroup: (() -> Unit)? = null,
+    /** True over the Command Bar: the menu is drawn fully opaque. */
+    opaque: Boolean = false,
 ) {
     val tokens = LocalTokens.current
-    val alpha = rememberSheetAlpha()
+    // Over the Command Bar's result rows (no wallpaper behind) nothing may read through, like Why this?.
+    val sheetAlpha = rememberSheetAlpha()
+    val alpha = if (opaque) 1f else sheetAlpha
     var picking by remember { mutableStateOf(startInSwipePicker) }
     Box(
         Modifier.fillMaxSize().alpha(if (dragging) 0f else 1f).background(Color.Black.copy(alpha = 0.35f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
         contentAlignment = Alignment.Center,
     ) {
+        if (opaque) Box(Modifier.testTag("menu-opaque"))
         GlassSurface(
             Modifier.padding(24.dp).fillMaxWidth().testTag("item-menu")
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},

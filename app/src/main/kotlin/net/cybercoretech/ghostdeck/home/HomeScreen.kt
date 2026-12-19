@@ -600,6 +600,7 @@ fun HomeScreen(
                         inLayout = target is MenuTarget.Home,
                         onWhyThis = (target as? MenuTarget.Drawer)?.why?.let { r -> { whyResult = r; menu = null } },
                         group = (target as? MenuTarget.Drawer)?.group,
+                        opaque = barOpen,
                         onMoveToGroup = { key, g -> groupPicker = key to g; menu = null },
                         onRemoveFromGroup = { key, g -> onGroupsChange { it.exclude(g.id, key) }; menu = null },
                     )
@@ -797,6 +798,7 @@ private fun ItemMenuHost(
     group: AppGroup? = null,
     onMoveToGroup: (AppKey, AppGroup) -> Unit = { _, _ -> },
     onRemoveFromGroup: (AppKey, AppGroup) -> Unit = { _, _ -> },
+    opaque: Boolean = false,
 ) {
     val layout = state.layout
     val ownerKey = when (item) {
@@ -864,6 +866,7 @@ private fun ItemMenuHost(
         // Usage groups describe use, and Other is where removed apps go: neither has anything to remove from.
         onRemoveFromGroup = group?.takeIf { it.kind != GroupKind.USAGE && it.id != "other" }
             ?.let { g -> (item as? AppItem)?.let { a -> { onRemoveFromGroup(a.app, g) } } },
+        opaque = opaque,
     )
 }
 

@@ -122,6 +122,14 @@ class SearchSettingsTest {
         rule.onNodeWithText("Not allowed yet: tap to open Usage Access", substring = true).performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun usageAccessOnButNotAllowedOpensTheScreen() {
+        prefs = prefs.copy(searchUsageAccess = true)
+        show()
+        click("setting-search-usage")
+        assertTrue("the tap must not switch it off", prefs.searchUsageAccess)
+        assertEquals(1, usageOpened)
+    }
+
     @Test fun whatGhostdeckKnowsListsAndRemovesCorrections() {
         show()
         click("search-knows")

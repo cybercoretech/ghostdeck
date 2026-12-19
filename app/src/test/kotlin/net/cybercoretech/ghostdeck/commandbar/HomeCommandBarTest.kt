@@ -186,6 +186,15 @@ class HomeCommandBarTest {
         rule.onNodeWithTag("why-this").assertIsDisplayed()
     }
 
+    @Test fun itemMenuOverTheBarIsOpaque() {
+        show(commandBar = deps())
+        openBar()
+        type("sig")
+        rule.onNodeWithTag("command-result-0").performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("menu-opaque", useUnmergedTree = true).assertExists()
+    }
+
     @Test fun homePressClosesWhyThisToo() {
         show(commandBar = deps())
         openBar()

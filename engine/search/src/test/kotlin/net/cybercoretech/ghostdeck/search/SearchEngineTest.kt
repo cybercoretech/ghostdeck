@@ -31,6 +31,13 @@ class SearchEngineTest {
         assertEquals("Spotify", e.search("spotfiy", ctx).first().title)
     }
 
+    @Test fun selfAppRanksBelowItsSettings() {
+        val self = app("Ghostdeck", pkg = "net.cybercoretech.ghostdeck")
+        val e = SearchEngine().apply { index(listOf(self, signal), emptyList(), selfPackage = self.key.packageName) }
+        val kinds = e.search("ghostdeck", ctx).map { it.kind }
+        assertTrue(kinds.toString(), kinds.indexOf(ResultKind.SETTING) in 0 until kinds.indexOf(ResultKind.APP))
+    }
+
     @Test fun packageSegmentsAreAliases() {
         val camera = app("Camera", pkg = "com.google.android.GoogleCamera")
         assertEquals("Camera", engine(listOf(camera, signal)).search("googlecamera", ctx).first().title)
