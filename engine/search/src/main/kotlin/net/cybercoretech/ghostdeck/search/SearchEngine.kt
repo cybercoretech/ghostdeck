@@ -3,7 +3,12 @@ package net.cybercoretech.ghostdeck.search
 import net.cybercoretech.ghostdeck.catalog.AppEntry
 import net.cybercoretech.ghostdeck.catalog.ProfileKind
 import net.cybercoretech.ghostdeck.model.OpenApp
+import net.cybercoretech.ghostdeck.model.OpenSettings
 import net.cybercoretech.ghostdeck.model.OpenShortcut
+import net.cybercoretech.ghostdeck.model.WebSearch
+
+/** Settings titles and keywords, prepared once. */
+private val SETTINGS = SETTINGS_KEYWORDS.map { (target, words) -> target to (listOf(settingsTitle(target)) + words).map(::Prepared) }
 
 /**
  * The Command Bar's engine: an in-memory index of apps and shortcuts, searched per keystroke (design §5.2).
@@ -28,9 +33,31 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
         )
     }
 
-    fun search(raw: String, ctx: SearchContext): List<SearchResult> = when (val parsed = QueryParser.parse(raw)) {
-        is ParsedQuery.FreeText -> rank(textResults(parsed.text), ctx).take(MAX_RESULTS)
-        else -> emptyList()
+    /**
+     * Commands first (calculator, units, timer, alarm, notice), then ranked apps, shortcuts and settings, then
+     * the WEB row last when something handles it; at most [MAX_RESULTS] rows, the WEB row kept.
+     */
+    fun search(raw: String, ctx: SearchContext): List<SearchResult> {
+        val parsed = QueryParser.parse(raw)
+        val commands = commandResults(parsed, ctx)
+        val fuzzyText = when (parsed) {
+            is ParsedQuery.FreeText -> parsed.text
+            // Apps named after the verb ("Timer Pro") still show under the command row.
+            is ParsedQuery.Timer -> parsed.text.substringBefore(' ')
+            is ParsedQuery.Alarm -> parsed.text.substringBefore(' ')
+            else -> null
+        }
+        val ranked = fuzzyText?.let { rank(textResults(it), ctx) }.orEmpty()
+        val webText = when (parsed) {
+            is ParsedQuery.Web -> parsed.text
+            is ParsedQuery.FreeText -> parsed.text.takeIf { it.isNotBlank() }
+            else -> null
+        }
+        val web = webText?.takeIf { ctx.webSearchAvailable }?.let { text ->
+            SearchResult("web:$text", "Search web for \"$text\"", null, ResultKind.WEB, WebSearch(text), null, 0.0, emptyList())
+        }
+        val body = (commands + ranked).take(if (web == null) MAX_RESULTS else MAX_RESULTS - 1)
+        return if (web == null) body else body + web
     }
 
     private fun textResults(text: String): List<SearchResult> {
@@ -47,6 +74,19 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
                 kind = ResultKind.APP,
                 action = OpenApp(key),
                 app = app.entry,
+                score = m.quality,
+                reasons = listOf(matchReason(m)),
+            )
+        }
+        SETTINGS.forEach { (target, prepared) ->
+            val m = prepared.mapNotNull { Matcher.matchPrepared(q, it) }.maxByOrNull { it.quality } ?: return@forEach
+            out += SearchResult(
+                id = "setting:${target.name}",
+                title = settingsTitle(target),
+                subtitle = "Settings",
+                kind = ResultKind.SETTING,
+                action = OpenSettings(target),
+                app = null,
                 score = m.quality,
                 reasons = listOf(matchReason(m)),
             )
