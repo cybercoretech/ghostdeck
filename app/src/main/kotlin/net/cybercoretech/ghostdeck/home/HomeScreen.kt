@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -220,6 +221,10 @@ fun HomeScreen(
     onGroupsChange: ((SmartGroups) -> SmartGroups) -> Unit = {},
     /** "Put on home" on a group header: home gets a Smart Folder for that group. */
     onPutGroupOnHome: (String) -> Unit = {},
+    /** Packages installed while Ghostdeck runs: each shows the "installed → added to" snackbar. */
+    newInstalls: Flow<NewInstall> = emptyFlow(),
+    onUndoInstall: (NewInstall) -> Unit = {},
+    onPutInstallOnHome: (NewInstall) -> Unit = {},
 ) {
     GhostdeckTheme(pack) {
         val registry = widgets ?: remember { WidgetRegistry() }
@@ -234,6 +239,8 @@ fun HomeScreen(
         var groupMenu by remember { mutableStateOf<AppGroup?>(null) }
         var groupPicker by remember { mutableStateOf<Pair<AppKey, AppGroup>?>(null) }
         var groupEdit by remember { mutableStateOf<GroupEdit?>(null) }
+        var shownInstall by remember { mutableStateOf<NewInstall?>(null) }
+        LaunchedEffect(newInstalls) { newInstalls.collect { shownInstall = it } }
         var renaming by remember { mutableStateOf<FolderItem?>(null) }
         var showPicker by remember { mutableStateOf(false) }
         var showWidgetPicker by remember { mutableStateOf(false) }
@@ -561,6 +568,10 @@ fun HomeScreen(
                 )
             }
             state.loadIssue?.let { LoadIssueBanner(it, onDismissIssue, Modifier.align(Alignment.TopCenter)) }
+            InstallSnackbar(
+                shownInstall, onUndo = onUndoInstall, onPutOnHome = onPutInstallOnHome, onDismiss = { shownInstall = null },
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp),
+            )
             (openFolderId?.let { state.layout.findItem(it) } as? FolderItem)?.let { folder ->
                 // When its profile locks and every child goes hidden, the sheet must not stay up empty.
                 if (env.visibleChildren(folder).isEmpty()) LaunchedEffect(folder.id) { openFolderId = null }

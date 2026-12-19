@@ -153,6 +153,7 @@ class MainActivity : ComponentActivity() {
                     container.store, container.catalog, container.defaults, container.io,
                     widgetHost = container.widgetHost,
                     inFlightWidgets = { setOfNotNull(container.bindFlow.inFlightId) },
+                    capabilitiesOf = { apps -> container.capabilities.capabilities(apps) },
                     logOrphans = if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                         { ids -> Log.d("Ghostdeck", "widget host orphans (deleting): $ids") }
                     } else null,
@@ -506,6 +507,9 @@ class MainActivity : ComponentActivity() {
                             onLayoutChange = viewModel::updateLayout,
                             onGroupsChange = viewModel::updateGroups,
                             onPutGroupOnHome = viewModel::putGroupOnHome,
+                            newInstalls = viewModel.newInstalls,
+                            onUndoInstall = viewModel::undoInstall,
+                            onPutInstallOnHome = viewModel::putInstallOnHome,
                             onOpenSettings = { settingsOpen = true },
                             onSwipeUp = {},
                             commandBar = commandBar,

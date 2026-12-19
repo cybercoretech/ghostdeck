@@ -163,6 +163,28 @@ class SmartFolderTest {
         rule.onNodeWithTag("item-sf").assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Social, 5 notifications")))
     }
 
+    @Test fun installsFromTheFlowShowOnHome() {
+        val installs = MutableSharedFlow<NewInstall>(extraBufferCapacity = 1)
+        val pack = ThemeRepository(ctx).load("ghostdeck")
+        val put = mutableListOf<NewInstall>()
+        rule.setContent {
+            HomeScreen(
+                state = HomeUiState(layout, apps, emptySet()),
+                pack = pack, launcher = launcher, icons = FakeIcons(), homePresses = MutableSharedFlow(),
+                onPageChanged = {}, onSwipeUp = {}, onSwipeDown = {}, onLayoutChange = {},
+                newInstalls = installs, onPutInstallOnHome = { put += it },
+            )
+        }
+        val n = NewInstall(apps.getValue(signal), "social", "Social")
+        rule.runOnUiThread { installs.tryEmit(n) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("install-snackbar").assertTextContains("Signal installed", substring = true)
+        rule.onNodeWithTag("install-home").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(n), put)
+        rule.onNodeWithTag("install-snackbar").assertDoesNotExist()
+    }
+
     @Test fun tileHasOneTalkBackDescription() {
         show()
         rule.onNodeWithTag("item-sf").assertTextContains("Social")
