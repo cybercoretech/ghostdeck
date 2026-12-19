@@ -59,6 +59,10 @@ import net.cybercoretech.ghostdeck.catalog.CatalogState
 import net.cybercoretech.ghostdeck.commandbar.CommandBarDeps
 import net.cybercoretech.ghostdeck.commandbar.typedChar
 import net.cybercoretech.ghostdeck.search.SearchContext
+import net.cybercoretech.ghostdeck.search.searchKnowledge
+import net.cybercoretech.ghostdeck.model.signalKey
+import androidx.lifecycle.lifecycleScope
+import java.time.ZoneId
 import androidx.compose.runtime.rememberUpdatedState
 import net.cybercoretech.ghostdeck.model.ItemIds
 import net.cybercoretech.ghostdeck.widgets.host.WidgetBindCoordinator
@@ -208,6 +212,30 @@ class MainActivity : ComponentActivity() {
 
     private fun calendarGranted() = checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
+    /** Read again on every resume: either can be granted or taken back in Android's settings while we're away. */
+    private var contactsGranted by mutableStateOf(false)
+    private var usageAccessGranted by mutableStateOf(false)
+
+    /**
+     * READ_CONTACTS is asked for only from the bar's "Allow contacts search" row or the Search contacts setting
+     * (design §5.4). A grant turns the setting on and loads contacts; a refusal changes nothing.
+     */
+    private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        contactsGranted = granted
+        if (granted) {
+            viewModel.updatePrefs { it.copy(searchContacts = true) }
+            lifecycleScope.launch(Dispatchers.Default) { container.searchEngine.indexContacts(container.contacts.contacts(force = true)) }
+        }
+    }
+
+    private fun requestContacts() {
+        runCatching { contactsPermission.launch(Manifest.permission.READ_CONTACTS) }
+    }
+
+    private fun openUsageAccess() {
+        runCatching { startActivity(container.usageAccess.settingsIntent()) }
+    }
+
     private fun requestCalendar() {
         if (calendarGranted()) return
         runCatching { calendarPermission.launch(Manifest.permission.READ_CALENDAR) }
@@ -293,6 +321,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         notificationAccess = hasNotificationAccess()
+        contactsGranted = container.contacts.granted()
+        usageAccessGranted = container.usageAccess.granted()
+        // Access taken back (or the setting switched off) drops the Usage Access data now, not at the next bar open.
+        lifecycleScope.launch(container.io) { container.usageSync.onResume() }
     }
 
     // Volume Down is consumed only while Settings is up: held for 2 s it opens Labs (spec 10a.7).
@@ -349,6 +381,9 @@ class MainActivity : ComponentActivity() {
                 container.themePack = pack
                 container.purposeOverrides = overrides
                 container.accentArgb = tokens.accent.toArgb()
+                container.searchLearning = state.prefs.searchLearning
+                container.searchKeepHistory = state.prefs.searchKeepHistory
+                container.searchUsageAccess = state.prefs.searchUsageAccess
             }
             LaunchedEffect(state.prefs.labsUnlocked) { labsUnlock.syncUnlocked(state.prefs.labsUnlocked) }
             // The Command Bar's index follows the catalog and hidden apps, built off the main thread.
@@ -358,24 +393,51 @@ class MainActivity : ComponentActivity() {
             val latestSearchable by rememberUpdatedState(searchable)
             LaunchedEffect(searchable) {
                 withContext(Dispatchers.Default) {
-                    container.searchEngine.index(searchable, container.shortcutIndex.shortcuts(searchable, force = true))
+                    container.searchEngine.index(
+                        searchable, container.shortcutIndex.shortcuts(searchable, force = true),
+                        container.lexicon, container.capabilities.capabilities(searchable),
+                    )
                 }
             }
+            // Contacts are in memory only while Search contacts is on and allowed; switched off, they are dropped.
+            val contactsOn = state.prefs.searchContacts && contactsGranted
+            LaunchedEffect(contactsOn) {
+                withContext(Dispatchers.Default) {
+                    container.searchEngine.indexContacts(if (contactsOn) container.contacts.contacts() else emptyList())
+                }
+            }
+            val latestPrefs by rememberUpdatedState(state.prefs)
             val barScope = rememberCoroutineScope()
             val commandBar = remember {
                 CommandBarDeps(
                     engine = container.searchEngine,
                     context = {
-                        SearchContext(System.currentTimeMillis(), container.signals.signals.value, webSearchAvailable = webSearchAvailable)
+                        SearchContext(
+                            System.currentTimeMillis(), container.signals.signals.value,
+                            learning = latestPrefs.searchLearning,
+                            webSearchAvailable = webSearchAvailable,
+                            contactsAccess = latestPrefs.searchContacts && container.contacts.granted(),
+                            zone = ZoneId.systemDefault(),
+                        )
                     },
                     run = container.actionRunner::run,
                     refreshShortcuts = {
                         barScope.launch(Dispatchers.Default) {
                             webSearchAvailable = container.actionRunner.webSearchAvailable()
                             val apps = latestSearchable
-                            container.searchEngine.index(apps, container.shortcutIndex.shortcuts(apps))
+                            container.searchEngine.index(
+                                apps, container.shortcutIndex.shortcuts(apps), container.lexicon, container.capabilities.capabilities(apps),
+                            )
+                            // Cached for 5 minutes inside AndroidContacts, so opening the bar often costs nothing.
+                            if (latestPrefs.searchContacts && container.contacts.granted()) {
+                                container.searchEngine.indexContacts(container.contacts.contacts())
+                            }
                         }
+                        barScope.launch(container.io) { container.usageSync.onBarOpened() }
                     },
+                    onPicked = { q, i, r -> container.signals.recordPick(q, i, r) },
+                    recentQueries = { container.signals.signals.value.queries.asReversed().take(3) },
+                    allowContacts = ::requestContacts,
                 )
             }
             val homeShowing = state.loaded && state.prefs.onboardingDone && !settingsOpen
@@ -425,6 +487,13 @@ class MainActivity : ComponentActivity() {
                     }
                     }, settings = {
                         val iconPacks = remember { container.iconPacks.installed() }
+                        val signalsNow by container.signals.signals.collectAsStateWithLifecycle()
+                        val knowledge = remember(signalsNow, state.apps) {
+                            searchKnowledge(
+                                signalsNow, state.apps.values.associate { signalKey(it.key) to it.label },
+                                System.currentTimeMillis(), ZoneId.systemDefault(),
+                            )
+                        }
                         // The picked image stays local: the document picker hands over a URI and nothing is uploaded.
                         var wallpaperUri by remember { mutableStateOf<Uri?>(null) }
                         var wallpaperPreview by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -463,6 +532,14 @@ class MainActivity : ComponentActivity() {
                                 onLabsUnlocked = ::unlockLabs,
                                 onExportDiagnostics = { diagnosticsExport.launch("ghostdeck-diagnostics.txt") },
                                 onClose = ::closeSettings,
+                                contactsGranted = contactsGranted,
+                                usageAccessGranted = usageAccessGranted,
+                                searchKnowledge = knowledge,
+                                onRequestContacts = ::requestContacts,
+                                onOpenUsageAccess = ::openUsageAccess,
+                                onClearSearchHistory = container.signals::clearQueries,
+                                onRemoveCorrection = { c -> container.signals.removeCorrection(c.query, c.target) },
+                                onForgetSearch = container.signals::forgetEverything,
                             )
                             // Its own theme: the dialog is a sibling of SettingsScreen, outside its theme scope.
                             if (wallpaperDialog) GhostdeckTheme(pack) {
