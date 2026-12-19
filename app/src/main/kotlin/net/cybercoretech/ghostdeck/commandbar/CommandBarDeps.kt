@@ -3,6 +3,8 @@ package net.cybercoretech.ghostdeck.commandbar
 import android.graphics.Rect
 import net.cybercoretech.ghostdeck.model.Action
 import net.cybercoretech.ghostdeck.search.SearchContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import net.cybercoretech.ghostdeck.search.SearchEngine
 import net.cybercoretech.ghostdeck.search.SearchResult
 
@@ -21,4 +23,6 @@ class CommandBarDeps(
     val onPicked: (query: String, index: Int, result: SearchResult) -> Unit = { _, _, _ -> },
     val recentQueries: () -> List<String> = { emptyList() },
     val allowContacts: () -> Unit = {},
+    /** Each emission re-runs the open bar's query: what it searches changed under it (a contacts grant). */
+    val refreshes: Flow<Unit> = emptyFlow(),
 )

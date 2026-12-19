@@ -479,6 +479,8 @@ fun HomeScreen(
                 }
                 val recent = remember(barDeps, barApps) { barDeps.engine.recent(barDeps.context(), state.layout.grid.cols) }
                 val recentQueries = remember(barDeps) { barDeps.recentQueries() }
+                // What the bar searches changed under it (a contacts grant): the same text, searched again.
+                LaunchedEffect(barDeps) { barDeps.refreshes.collect { barState.onQuery(barState.query) } }
                 CommandBar(
                     state = barState,
                     apps = barApps,

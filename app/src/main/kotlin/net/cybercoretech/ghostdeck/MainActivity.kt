@@ -224,9 +224,16 @@ class MainActivity : ComponentActivity() {
         contactsGranted = granted
         if (granted) {
             viewModel.updatePrefs { it.copy(searchContacts = true) }
-            lifecycleScope.launch(Dispatchers.Default) { container.searchEngine.indexContacts(container.contacts.contacts(force = true)) }
+            lifecycleScope.launch(Dispatchers.Default) {
+                container.searchEngine.indexContacts(container.contacts.contacts(force = true))
+                // The bar that asked is still open on "call …": search its text again so the people appear.
+                barRefreshes.tryEmit(Unit)
+            }
         }
     }
+
+    /** Re-runs the open bar's query (see CommandBarDeps.refreshes). */
+    private val barRefreshes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     private fun requestContacts() {
         runCatching { contactsPermission.launch(Manifest.permission.READ_CONTACTS) }
@@ -438,6 +445,7 @@ class MainActivity : ComponentActivity() {
                     onPicked = { q, i, r -> container.signals.recordPick(q, i, r) },
                     recentQueries = { container.signals.signals.value.queries.asReversed().take(3) },
                     allowContacts = ::requestContacts,
+                    refreshes = barRefreshes,
                 )
             }
             val homeShowing = state.loaded && state.prefs.onboardingDone && !settingsOpen

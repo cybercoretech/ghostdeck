@@ -36,6 +36,10 @@ import net.cybercoretech.ghostdeck.model.SearchSignals
 import net.cybercoretech.ghostdeck.model.recordLaunch
 import net.cybercoretech.ghostdeck.search.SearchContext
 import net.cybercoretech.ghostdeck.search.SearchEngine
+import net.cybercoretech.ghostdeck.search.SearchContact
+import net.cybercoretech.ghostdeck.search.ContactNumber
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
 import net.cybercoretech.ghostdeck.model.Placed
@@ -43,6 +47,7 @@ import net.cybercoretech.ghostdeck.model.cell
 import net.cybercoretech.ghostdeck.testutil.RobolectricMotion
 import net.cybercoretech.ghostdeck.ui.theme.ThemeRepository
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -216,4 +221,29 @@ class HomeCommandBarTest {
         openBar()
         rule.onAllNodesWithTag("command-recent").assertCountEquals(0)
     }
+
+    @Test fun aGrantRefreshesTheOpenBar() {
+        var access = false
+        val refreshes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val engine = SearchEngine().apply { index(apps.values.toList(), emptyList()) }
+        show(
+            commandBar = CommandBarDeps(
+                engine = engine,
+                context = { SearchContext(0, contactsAccess = access, webSearchAvailable = false) },
+                run = { _, _ -> true },
+                refreshShortcuts = {},
+                refreshes = refreshes,
+            ),
+        )
+        openBar()
+        type("call mom")
+        assertTrue(firstRowSays("Allow contacts search"))
+        engine.indexContacts(listOf(SearchContact(1, "Mom", listOf(ContactNumber("555 0100", "Mobile")))))
+        access = true
+        rule.runOnUiThread { refreshes.tryEmit(Unit) }
+        rule.waitUntil(5_000) { firstRowSays("Call Mom") }
+    }
+
+    private fun firstRowSays(start: String) = rule.onAllNodesWithTag("command-result-0").fetchSemanticsNodes()
+        .any { n -> n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.startsWith(start) } }
 }
