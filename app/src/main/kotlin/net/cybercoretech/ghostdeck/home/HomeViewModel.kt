@@ -35,6 +35,7 @@ import net.cybercoretech.ghostdeck.model.isOn
 import net.cybercoretech.ghostdeck.model.migrateBadgeStyle
 import net.cybercoretech.ghostdeck.model.migrateIconStyle
 import net.cybercoretech.ghostdeck.model.place
+import net.cybercoretech.ghostdeck.model.SmartGroups
 import net.cybercoretech.ghostdeck.platform.DefaultAppsResolver
 import net.cybercoretech.ghostdeck.widgets.host.WidgetHostOps
 import net.cybercoretech.ghostdeck.widgets.host.deleteOrphans
@@ -178,6 +179,14 @@ class HomeViewModel(
         viewModelScope.launch(io) {
             val current = config ?: return@launch
             publish(current.copy(prefs = f(current.prefs)), null, save = true)
+        }
+    }
+
+    /** Smart Groups choices (design §5.10): applied to the current config and saved, like [updatePrefs]. */
+    fun updateGroups(f: (SmartGroups) -> SmartGroups) {
+        viewModelScope.launch(io) {
+            val current = config ?: return@launch
+            publish(current.copy(groups = f(current.groups)), null, save = true)
         }
     }
 

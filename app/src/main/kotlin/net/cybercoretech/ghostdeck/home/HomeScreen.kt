@@ -145,6 +145,22 @@ import net.cybercoretech.ghostdeck.ui.theme.GhostdeckTheme
 import net.cybercoretech.ghostdeck.ui.theme.GlassSurface
 import net.cybercoretech.ghostdeck.ui.theme.LocalMotionPolicy
 import net.cybercoretech.ghostdeck.ui.theme.LocalTokens
+import net.cybercoretech.ghostdeck.model.updateRule
+import net.cybercoretech.ghostdeck.model.removeRule
+import net.cybercoretech.ghostdeck.model.rename
+import net.cybercoretech.ghostdeck.model.pin
+import net.cybercoretech.ghostdeck.model.move
+import net.cybercoretech.ghostdeck.model.exclude
+import net.cybercoretech.ghostdeck.model.addRule
+import net.cybercoretech.ghostdeck.model.SmartGroups
+import net.cybercoretech.ghostdeck.commandbar.membership
+import net.cybercoretech.ghostdeck.commandbar.moveTargets
+import net.cybercoretech.ghostdeck.commandbar.GroupEditorSheet
+import net.cybercoretech.ghostdeck.commandbar.GroupPickerSheet
+import net.cybercoretech.ghostdeck.commandbar.GroupHeaderMenu
+import net.cybercoretech.ghostdeck.commandbar.GroupCallbacks
+import net.cybercoretech.ghostdeck.search.GroupKind
+import net.cybercoretech.ghostdeck.search.AppGroup
 
 private const val PAGE_SWIPE_DP = 32
 private const val EDGE_DP = 40
@@ -155,8 +171,11 @@ private const val EDGE_HOLD_MS = 500L
 private sealed interface MenuTarget {
     data class Home(val itemId: String) : MenuTarget
     /** An app from the Command Bar; [why] is set when it came from a result row, so the menu offers Why this?. */
-    data class Drawer(val item: Item, val why: SearchResult? = null) : MenuTarget
+    data class Drawer(val item: Item, val why: SearchResult? = null, val group: AppGroup? = null) : MenuTarget
 }
+
+/** The group editor's job: a new rule group ([group] null), a rename, or a rule edit. */
+private data class GroupEdit(val group: AppGroup?, val rename: Boolean)
 
 /**
  * The home screen. It paints no opaque ground: the window shows the wallpaper and the orbs sit translucently over it.
@@ -197,6 +216,10 @@ fun HomeScreen(
     commandBar: CommandBarDeps? = null,
     /** Printable keys typed on home (a hardware keyboard): each opens the bar with that character. */
     typedKeys: Flow<Char> = emptyFlow(),
+    /** Smart Groups edits (design §5.10): transforms of the config's choices, like [onLayoutChange]. */
+    onGroupsChange: ((SmartGroups) -> SmartGroups) -> Unit = {},
+    /** "Put on home" on a group header: home gets a Smart Folder for that group. */
+    onPutGroupOnHome: (String) -> Unit = {},
 ) {
     GhostdeckTheme(pack) {
         val registry = widgets ?: remember { WidgetRegistry() }
@@ -207,6 +230,9 @@ fun HomeScreen(
         var openFolderId by remember { mutableStateOf<String?>(null) }
         var menu by remember { mutableStateOf<MenuTarget?>(null) }
         var whyResult by remember { mutableStateOf<SearchResult?>(null) }
+        var groupMenu by remember { mutableStateOf<AppGroup?>(null) }
+        var groupPicker by remember { mutableStateOf<Pair<AppKey, AppGroup>?>(null) }
+        var groupEdit by remember { mutableStateOf<GroupEdit?>(null) }
         var renaming by remember { mutableStateOf<FolderItem?>(null) }
         var showPicker by remember { mutableStateOf(false) }
         var showWidgetPicker by remember { mutableStateOf(false) }
@@ -328,6 +354,9 @@ fun HomeScreen(
                 openFolderId = null
                 menu = null
                 whyResult = null
+                groupMenu = null
+                groupPicker = null
+                groupEdit = null
                 showPicker = false
                 showWidgetPicker = false
                 panelOpen = false
@@ -475,6 +504,7 @@ fun HomeScreen(
                 if (state.prefs.dockSearchPill) DockSearchPill(onOpen = { openBar("") })
                 Dock(state.layout.dock, env)
             }
+            val barGroups by barDeps.groups.collectAsState()
             if (barOpen) {
                 val barScope = rememberCoroutineScope()
                 val barState = remember {
@@ -482,7 +512,6 @@ fun HomeScreen(
                 }
                 val recent = remember(barDeps, barApps) { barDeps.engine.recent(barDeps.context(), state.layout.grid.cols) }
                 val recentQueries = remember(barDeps) { barDeps.recentQueries() }
-                val barGroups by barDeps.groups.collectAsState()
                 // What the bar searches changed under it (a contacts grant): the same text, searched again.
                 LaunchedEffect(barDeps) { barDeps.refreshes.collect { barState.onQuery(barState.query) } }
                 CommandBar(
@@ -510,11 +539,16 @@ fun HomeScreen(
                     onLongPressApp = { menu = MenuTarget.Drawer(AppItem(ItemIds.new(), it.key)) },
                     onLongPressResult = { r -> r.app?.let { menu = MenuTarget.Drawer(AppItem(ItemIds.new(), it.key), why = r) } },
                     onClose = { barOpen = false },
-                    backEnabled = menu == null && whyResult == null,
+                    backEnabled = menu == null && whyResult == null && groupMenu == null && groupPicker == null && groupEdit == null,
                     initialText = barInitial,
                     recentQueries = recentQueries,
                     groups = barGroups,
                     usageAccessOn = remember(barDeps) { barDeps.usageAccessOn() },
+                    groupCallbacks = GroupCallbacks(
+                        onAppLongPress = { e, g -> menu = MenuTarget.Drawer(AppItem(ItemIds.new(), e.key), group = g) },
+                        onHeaderLongPress = { groupMenu = it },
+                        onNewGroup = { groupEdit = GroupEdit(null, rename = false) },
+                    ),
                 )
             }
             state.loadIssue?.let { LoadIssueBanner(it, onDismissIssue, Modifier.align(Alignment.TopCenter)) }
@@ -544,10 +578,60 @@ fun HomeScreen(
                         // A Command Bar app is not in the layout: the menu must not offer home-only actions.
                         inLayout = target is MenuTarget.Home,
                         onWhyThis = (target as? MenuTarget.Drawer)?.why?.let { r -> { whyResult = r; menu = null } },
+                        group = (target as? MenuTarget.Drawer)?.group,
+                        onMoveToGroup = { key, g -> groupPicker = key to g; menu = null },
+                        onRemoveFromGroup = { key, g -> onGroupsChange { it.exclude(g.id, key) }; menu = null },
                     )
                 }
             }
             whyResult?.let { WhyThisSheet(it) { whyResult = null } }
+            groupMenu?.let { g ->
+                GroupHeaderMenu(
+                    g,
+                    onRename = { groupEdit = GroupEdit(g, rename = true); groupMenu = null },
+                    onMove = { by ->
+                        val shown = barGroups.filter { it.kind != GroupKind.USAGE }.map { it.id }
+                        onGroupsChange { it.move(g.id, by, shown) }
+                        groupMenu = null
+                    },
+                    onPutOnHome = { onPutGroupOnHome(g.id); groupMenu = null },
+                    onEditRule = { groupEdit = GroupEdit(g, rename = false); groupMenu = null },
+                    onDelete = { onGroupsChange { it.removeRule(g.id) }; groupMenu = null },
+                    onDismiss = { groupMenu = null },
+                )
+            }
+            groupPicker?.let { (key, from) ->
+                GroupPickerSheet(
+                    moveTargets(state.groups, from.id),
+                    onPick = { to -> onGroupsChange { it.pin(to, key) }; groupPicker = null },
+                    onDismiss = { groupPicker = null },
+                )
+            }
+            groupEdit?.let { edit ->
+                val g = edit.group
+                GroupEditorSheet(
+                    title = when { g == null -> "New group"; edit.rename -> "Rename group"; else -> "Edit rule" },
+                    initialName = g?.name.orEmpty(),
+                    initialRule = when {
+                        g == null -> ""
+                        edit.rename -> null
+                        else -> state.groups.rules.firstOrNull { it.id == g.id }?.rule.orEmpty()
+                    },
+                    count = barDeps.ruleCount,
+                    onSave = { name, rule ->
+                        onGroupsChange { c ->
+                            when {
+                                g == null -> c.addRule(name, rule.orEmpty(), "r-" + ItemIds.new())
+                                edit.rename -> c.rename(g.id, name)
+                                // The editor's name is the group's name now: drop an older rename so it shows.
+                                else -> c.updateRule(g.id, name, rule.orEmpty()).rename(g.id, null)
+                            }
+                        }
+                        groupEdit = null
+                    },
+                    onDismiss = { groupEdit = null },
+                )
+            }
             renaming?.let { folder ->
                 RenameFolderDialog(
                     name = folder.name,
@@ -679,6 +763,10 @@ private fun ItemMenuHost(
     onRename: () -> Unit,
     inLayout: Boolean = true,
     onWhyThis: (() -> Unit)? = null,
+    /** Set for an app long-pressed in the GROUPS view: the menu says which group and offers the group rows. */
+    group: AppGroup? = null,
+    onMoveToGroup: (AppKey, AppGroup) -> Unit = { _, _ -> },
+    onRemoveFromGroup: (AppKey, AppGroup) -> Unit = { _, _ -> },
 ) {
     val layout = state.layout
     val ownerKey = when (item) {
@@ -738,6 +826,14 @@ private fun ItemMenuHost(
         onRename = onRename,
         inLayout = inLayout,
         onWhyThis = onWhyThis,
+        groupLine = group?.let { g ->
+            val auto = (item as? AppItem)?.let { a -> g.members.firstOrNull { it.entry.key == a.app }?.auto } ?: true
+            "In " + membership(g, auto).removePrefix("in ")
+        },
+        onMoveToGroup = group?.let { g -> (item as? AppItem)?.let { a -> { onMoveToGroup(a.app, g) } } },
+        // Usage groups describe use, and Other is where removed apps go: neither has anything to remove from.
+        onRemoveFromGroup = group?.takeIf { it.kind != GroupKind.USAGE && it.id != "other" }
+            ?.let { g -> (item as? AppItem)?.let { a -> { onRemoveFromGroup(a.app, g) } } },
     )
 }
 

@@ -97,6 +97,7 @@ import net.cybercoretech.ghostdeck.ui.theme.rememberThemePack
 import net.cybercoretech.ghostdeck.ui.theme.tokensFor
 import net.cybercoretech.ghostdeck.search.AppGroup
 import net.cybercoretech.ghostdeck.search.Grouper
+import net.cybercoretech.ghostdeck.search.RuleApp
 
 /** Per-app purpose overrides stored on home items, for Spectral tints. */
 internal fun Layout.purposeOverrides(): Map<AppKey, Purpose> {
@@ -403,6 +404,7 @@ class MainActivity : ComponentActivity() {
             val latestSearchable by rememberUpdatedState(searchable)
             // Probed once per catalog change; the index and the Smart Groups both read it.
             var capabilities by remember { mutableStateOf(emptyMap<AppKey, Set<String>>()) }
+            val latestCapabilities by rememberUpdatedState(capabilities)
             LaunchedEffect(searchable) {
                 withContext(Dispatchers.Default) {
                     val caps = container.capabilities.capabilities(searchable)
@@ -466,6 +468,13 @@ class MainActivity : ComponentActivity() {
                     refreshes = barRefreshes,
                     groups = barGroups,
                     usageAccessOn = { latestPrefs.searchUsageAccess && usageAccessGranted },
+                    ruleCount = { rule ->
+                        val caps = latestCapabilities
+                        latestSearchable.count { e ->
+                            val c = caps[e.key].orEmpty()
+                            rule.matches(RuleApp(e.label, e.key.packageName, Grouper.purposeOf(c), c))
+                        }
+                    },
                 )
             }
             val homeShowing = state.loaded && state.prefs.onboardingDone && !settingsOpen
@@ -495,6 +504,7 @@ class MainActivity : ComponentActivity() {
                             onEmptyLongPress = { viewModel.setEditing(true) },
                             onDoneEditing = { viewModel.setEditing(false) },
                             onLayoutChange = viewModel::updateLayout,
+                            onGroupsChange = viewModel::updateGroups,
                             onOpenSettings = { settingsOpen = true },
                             onSwipeUp = {},
                             commandBar = commandBar,

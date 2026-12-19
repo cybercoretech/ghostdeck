@@ -46,6 +46,9 @@ object Grouper {
 
     private val USAGE_IDS = listOf("daily", "weekly", "rarely", "never")
 
+    /** "Social" for "social": the name a purpose or usage group has until the user renames it. */
+    fun defaultName(id: String): String = DEFAULT_NAMES[id] ?: id
+
     fun purposeOf(capabilities: Set<String>): String =
         PURPOSE_ORDER.firstOrNull { (_, caps) -> capabilities.any { it in caps } }?.first ?: "other"
 

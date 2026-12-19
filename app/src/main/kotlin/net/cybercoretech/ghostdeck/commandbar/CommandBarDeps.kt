@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import net.cybercoretech.ghostdeck.search.AppGroup
+import net.cybercoretech.ghostdeck.search.GroupRule
 import net.cybercoretech.ghostdeck.search.SearchEngine
 import net.cybercoretech.ghostdeck.search.SearchResult
 
@@ -32,4 +33,6 @@ class CommandBarDeps(
     val groups: StateFlow<List<AppGroup>> = MutableStateFlow(emptyList()),
     /** Usage Access is on and allowed: BY USE then covers every app's use, not just launches through Ghostdeck. */
     val usageAccessOn: () -> Boolean = { false },
+    /** How many visible apps a rule matches now, for the group editor's live preview. */
+    val ruleCount: (GroupRule) -> Int = { 0 },
 )

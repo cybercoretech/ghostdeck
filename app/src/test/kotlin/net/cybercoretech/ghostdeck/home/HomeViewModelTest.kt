@@ -120,6 +120,16 @@ class HomeViewModelTest {
         assertTrue(reloaded.onboardingDone)
     }
 
+    @Test fun updateGroupsPersistsAndPublishes() {
+        val vm = vm()
+        vm.updateGroups { it.copy(order = listOf("work")) }
+        vm.updateGroups { it.copy(rules = listOf(net.cybercoretech.ghostdeck.model.RuleGroup("r1", "Mine", "label=x"))) }
+        assertEquals(listOf("work"), vm.state.value.groups.order)
+        val reloaded = (store.load() as LoadResult.Loaded).config.groups
+        assertEquals(listOf("work"), reloaded.order)
+        assertEquals("Mine", reloaded.rules.single().name)
+    }
+
     @Test fun resizeGridMovesOverflowAndPersists() {
         seed(Layout(pages = listOf(Page(listOf(Placed(AppItem("a", maps), cell(4, 5)))))))
         val vm = vm()
