@@ -29,7 +29,15 @@ import net.cybercoretech.ghostdeck.home.HomeUiState
 import net.cybercoretech.ghostdeck.model.AppItem
 import net.cybercoretech.ghostdeck.model.AppKey
 import net.cybercoretech.ghostdeck.model.Layout
+import net.cybercoretech.ghostdeck.model.OpenApp
 import net.cybercoretech.ghostdeck.model.Page
+import net.cybercoretech.ghostdeck.model.Prefs
+import net.cybercoretech.ghostdeck.model.SearchSignals
+import net.cybercoretech.ghostdeck.model.recordLaunch
+import net.cybercoretech.ghostdeck.search.SearchContext
+import net.cybercoretech.ghostdeck.search.SearchEngine
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performClick
 import net.cybercoretech.ghostdeck.model.Placed
 import net.cybercoretech.ghostdeck.model.cell
 import net.cybercoretech.ghostdeck.testutil.RobolectricMotion
@@ -63,12 +71,25 @@ class HomeCommandBarTest {
         notes to AppEntry(notes, "Notes", ProfileKind.PERSONAL),
     )
 
-    private fun show() {
+    private val picked = mutableListOf<Triple<String, Int, String>>()
+    private var allowed = 0
+
+    private fun deps(context: () -> SearchContext = { SearchContext(0, webSearchAvailable = false) }) = CommandBarDeps(
+        engine = SearchEngine().apply { index(apps.values.toList(), emptyList()) },
+        context = context,
+        run = { a, b -> if (a is OpenApp) launcher.launch(a.app, b); true },
+        refreshShortcuts = {},
+        onPicked = { q, i, r -> picked += Triple(q, i, r.title) },
+        allowContacts = { allowed++ },
+    )
+
+    private fun show(prefs: Prefs = Prefs(), commandBar: CommandBarDeps? = null) {
         val pack = ThemeRepository(ctx).load("ghostdeck")
         val layout = Layout(pages = listOf(Page(listOf(Placed(AppItem("n", notes), cell(0, 0))))))
         rule.setContent {
             HomeScreen(
-                state = HomeUiState(layout, apps, emptySet(), editing = editing),
+                state = HomeUiState(layout, apps, emptySet(), editing = editing, prefs = prefs),
+                commandBar = commandBar,
                 pack = pack, launcher = launcher, icons = FakeIcons(), homePresses = homePresses,
                 onPageChanged = {}, onSwipeUp = {}, onSwipeDown = {},
                 onOpenSettings = { settingsOpened++ },
@@ -146,5 +167,53 @@ class HomeCommandBarTest {
         enter()
         assertEquals(1, settingsOpened)
         rule.onAllNodesWithTag("command-bar").assertCountEquals(0)
+    }
+
+    @Test fun appResultMenuOffersWhyThis() {
+        show(commandBar = deps())
+        openBar()
+        type("sig")
+        rule.onNodeWithTag("command-result-0").performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("menu-why").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("why-this").assertIsDisplayed()
+    }
+
+    @Test fun allowContactsRowAsksForAccessAndKeepsTheBar() {
+        show(commandBar = deps())
+        openBar()
+        type("call mom")
+        enter()
+        assertEquals(1, allowed)
+        rule.onNodeWithTag("command-bar").assertIsDisplayed()
+    }
+
+    @Test fun pickIsReportedBeforeTheBarCloses() {
+        show(commandBar = deps())
+        openBar()
+        type("sig")
+        enter()
+        assertEquals(listOf(Triple("sig", 0, "Signal")), picked)
+        assertEquals(listOf(signal), launcher.launched)
+    }
+
+    @Test fun dockPillOpensTheBarOnlyWhenOn() {
+        show(prefs = Prefs(dockSearchPill = true))
+        rule.onNodeWithTag("dock-search-pill").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("command-bar").assertIsDisplayed()
+    }
+
+    @Test fun noDockPillByDefault() {
+        show()
+        rule.onAllNodesWithTag("dock-search-pill").assertCountEquals(0)
+    }
+
+    @Test fun learningOffHidesRecent() {
+        val s = SearchSignals().recordLaunch(signal, 0)
+        show(commandBar = deps { SearchContext(0, signals = s, learning = false, webSearchAvailable = false) })
+        openBar()
+        rule.onAllNodesWithTag("command-recent").assertCountEquals(0)
     }
 }
