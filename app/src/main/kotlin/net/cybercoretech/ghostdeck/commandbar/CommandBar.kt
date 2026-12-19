@@ -33,6 +33,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -121,11 +122,12 @@ fun CommandBar(
     groupCallbacks: GroupCallbacks = GroupCallbacks(onAppLongPress = { e, _ -> onLongPressApp(e) }),
     /** Prefs.textures: "on", "subtle" or "off" (design §6). */
     textures: String = "subtle",
+    /** A-Z (false) or GROUPS (true). Home owns it so the choice survives closing the bar (design §5.8). */
+    groupsModeState: MutableState<Boolean> = rememberSaveable { mutableStateOf(false) },
 ) {
     val tokens = LocalTokens.current
     var why by remember { mutableStateOf<SearchResult?>(null) }
-    // A-Z or GROUPS, remembered while home lives (design §5.8).
-    var groupsMode by rememberSaveable { mutableStateOf(false) }
+    var groupsMode by groupsModeState
     BackHandler(enabled = backEnabled && why == null) { onClose() }
     ResizeForKeyboard()
     LaunchedEffect(Unit) { if (initialText.isNotEmpty()) state.onQuery(initialText) }

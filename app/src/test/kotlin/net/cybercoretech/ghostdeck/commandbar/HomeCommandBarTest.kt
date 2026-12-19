@@ -9,6 +9,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -315,5 +316,18 @@ class HomeCommandBarTest {
         rule.runOnUiThread { groups.value = emptyList() }
         rule.waitForIdle()
         rule.onNodeWithTag("group-header-social").assertDoesNotExist()
+    }
+
+    @Test fun groupsModeStaysWhenTheBarReopens() {
+        // On the tablet GROUPS reset to A-Z every time the bar opened.
+        show(commandBar = deps())
+        openBar()
+        rule.onNodeWithTag("apps-toggle-groups").performClick()
+        rule.waitForIdle()
+        rule.runOnUiThread { homePresses.tryEmit(Unit) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("command-bar").assertDoesNotExist()
+        openBar()
+        rule.onNodeWithTag("apps-toggle-groups").assertIsSelected()
     }
 }

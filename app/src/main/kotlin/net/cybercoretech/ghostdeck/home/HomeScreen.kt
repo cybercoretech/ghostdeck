@@ -247,6 +247,8 @@ fun HomeScreen(
         var rootWidth by remember { mutableIntStateOf(0) }
         var panelOpen by remember { mutableStateOf(false) }
         var barOpen by rememberSaveable { mutableStateOf(false) }
+        // A-Z or GROUPS: kept here, not in the bar, so closing the bar does not reset it.
+        val barGroupsMode = rememberSaveable { mutableStateOf(false) }
         var barInitial by remember { mutableStateOf("") }
         val barApps = remember(state.apps, state.unavailableUsers) { CatalogState(state.apps, state.unavailableUsers).visibleApps() }
         val hiddenApps = state.layout.hidden
@@ -560,6 +562,7 @@ fun HomeScreen(
                     recentQueries = recentQueries,
                     groups = barGroups,
                     textures = state.prefs.textures,
+                    groupsModeState = barGroupsMode,
                     usageAccessOn = remember(barDeps) { barDeps.usageAccessOn() },
                     groupCallbacks = GroupCallbacks(
                         onAppLongPress = { e, g -> menu = MenuTarget.Drawer(AppItem(ItemIds.new(), e.key), group = g) },
