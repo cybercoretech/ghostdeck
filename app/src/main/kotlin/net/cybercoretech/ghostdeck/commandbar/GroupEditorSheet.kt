@@ -157,7 +157,8 @@ fun GroupEditorSheet(
     val tokens = LocalTokens.current
     var name by remember { mutableStateOf(initialName) }
     var rule by remember { mutableStateOf(initialRule.orEmpty()) }
-    val preview: Preview? = if (initialRule == null) null else remember(rule) {
+    // A blank rule says nothing yet (an "empty rule" error before any typing reads as a scolding); Save still waits.
+    val preview: Preview? = if (initialRule == null || rule.isBlank()) null else remember(rule) {
         GroupRules.parse(rule).fold(
             onSuccess = { Preview.Count(count(it)) },
             onFailure = { e ->
@@ -166,7 +167,7 @@ fun GroupEditorSheet(
             },
         )
     }
-    val canSave = name.isNotBlank() && preview !is Preview.Error
+    val canSave = name.isNotBlank() && preview !is Preview.Error && (initialRule == null || rule.isNotBlank())
     Sheet("group-editor", onDismiss) {
         Title(title)
         Field(name, { name = it }, "Group name", "group-editor-name", GhostdeckFonts.ui)
