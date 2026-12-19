@@ -2,12 +2,15 @@
 
 **A privacy-first Android launcher that rearranges itself for where you are, works as a power tool, and never phones home.**
 
-> 🚧 **Status: M0, M1 and M2 are merged on `main`, plus folders, pages, badges, wallpaper and the app drawer. M3 (the Command Bar) is next.** What's on `main`: M1's home core plus universal widgets - Ghostdeck tiles (Clock, Next alarm, Battery, Quick note, Next event, System) and Android AppWidgets in one grid, manual stacks you cycle with a swipe, Void surfacing with reasons, the Haunt animation, the left panel (off by default), Spectral Glass icons and tiles, and one widget picker with search. There's also folder rename and moving apps out of a folder, explicit add and remove page, notification badge styles (Off, Dot, Numbers with "99+" counts), a wallpaper chooser that opens the system file picker so it can reach any folder, the A-Z app drawer, and every launcher app showing up in the catalog. 359 app unit tests pass (514 across all modules), and the widget smoke test runs on a real device. Decks, search and the Command Bar come in later milestones, and there's no release APK yet.
+> 🚧 **Status: M0, M1 and M2 are merged on `main`, plus folders, pages, badges, wallpaper and the app drawer. M3a (the search engine and the Command Bar) is in review; M3b (smarter search) and M3c (groups and handoff) follow.** What's on `main`: M1's home core plus universal widgets - Ghostdeck tiles (Clock, Next alarm, Battery, Quick note, Next event, System) and Android AppWidgets in one grid, manual stacks you cycle with a swipe, Void surfacing with reasons, the Haunt animation, the left panel (off by default), Spectral Glass icons and tiles, and one widget picker with search. This branch adds the Command Bar: swipe up and type to find apps, shortcuts and settings, do sums and conversions, or hand a timer, alarm or web search to the app that does it, all on the device. There's also folder rename and moving apps out of a folder, explicit add and remove page, notification badge styles (Off, Dot, Numbers with "99+" counts), a wallpaper chooser that opens the system file picker so it can reach any folder, the A-Z app drawer, and every launcher app showing up in the catalog. 404 app unit tests pass (620 across all modules), and the widget smoke test runs on a real device. Context Decks and plugins come in later milestones, and there's no release APK yet.
 
-Most recent additions:
+Most recent additions - the **Command Bar** (M3a):
 
-- **App drawer** - swipe up from an empty part of home for an A-Z grid of every app: search, a fast-scroll letter strip on the right edge, notification badges on the tiles, and a long-press item menu. Back, or a tap on empty space, closes it.
-- **Catalog visibility** - the launcher declares the app-visibility queries it needs, so apps that were missing from the catalog (and the drawer) now appear.
+- **One swipe, one box** - swipe up on home (or start typing on a keyboard) and the bar opens at the bottom, by your thumb. With nothing typed it shows **Recent** (from a launch log kept only on the device) above the A-Z apps view that replaced the drawer.
+- **Forgiving search** - apps, app shortcuts and common settings, ranked fzf-style: `sig` finds Signal, `gm` finds Gmail, and typos like `spotfy` still find Spotify. The best result sits nearest the input; Enter runs it, ↑/↓ move, Tab finishes a verb.
+- **Answers without a network** - `14*23` gives `= 322` and a tap copies it; `5 mi in km` converts length, mass, temperature, volume, speed, area, time and data.
+- **Handoff to your apps** - `timer 10m` and `alarm 6:30` go to your clock app, `?ramen` to your browser's search, `bluetooth` straight to the setting. Ghostdeck itself still has no INTERNET permission; the only new permission is `SET_ALARM` (granted at install, no prompt).
+- **Coming later, said plainly** - verbs for later milestones (`deck`, `pin`, `why`) answer with a notice instead of failing silently.
 
 | Home | Edit mode |
 |---|---|
@@ -25,9 +28,9 @@ Most recent additions:
 |---|
 | <img src="docs/screenshots/folder-move-out.png" width="240" alt="The folder child menu with Move to home, App info and Cancel"> |
 
-| App drawer | Drawer search |
-|---|---|
-| <img src="docs/screenshots/app-drawer.png" width="240" alt="The app drawer open with letter headers and app tiles"> | <img src="docs/screenshots/app-drawer-search.png" width="240" alt="The app drawer filtered by a search for cam"> |
+| Command Bar | Search | Calculator |
+|---|---|---|
+| <img src="docs/screenshots/command-bar-empty.png" width="240" alt="The Command Bar with Recent apps above the A-Z apps view and the input at the bottom"> | <img src="docs/screenshots/command-bar-results.png" width="240" alt="Results for sig with Signal selected nearest the input"> | <img src="docs/screenshots/command-bar-calc.png" width="240" alt="The Command Bar showing = 322 for 14*23"> |
 
 ## 🔧 Build and install
 

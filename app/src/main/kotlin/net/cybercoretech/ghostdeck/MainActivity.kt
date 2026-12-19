@@ -55,6 +55,11 @@ import kotlinx.coroutines.withContext
 import net.cybercoretech.ghostdeck.badges.BadgeListenerService
 import net.cybercoretech.ghostdeck.edit.setHidden
 import net.cybercoretech.ghostdeck.home.HomeScreen
+import net.cybercoretech.ghostdeck.catalog.CatalogState
+import net.cybercoretech.ghostdeck.commandbar.CommandBarDeps
+import net.cybercoretech.ghostdeck.commandbar.typedChar
+import net.cybercoretech.ghostdeck.search.SearchContext
+import androidx.compose.runtime.rememberUpdatedState
 import net.cybercoretech.ghostdeck.model.ItemIds
 import net.cybercoretech.ghostdeck.widgets.host.WidgetBindCoordinator
 import net.cybercoretech.ghostdeck.widgets.host.WidgetProviders
@@ -123,6 +128,12 @@ class MainActivity : ComponentActivity() {
 
     /** Emits when Home is pressed while Ghostdeck is already the foreground home screen. */
     val homePresses: SharedFlow<Unit> = _homePresses
+
+    /** Printable keys typed on home (a hardware keyboard); each opens the Command Bar with it. */
+    private val typedKeys = MutableSharedFlow<Char>(extraBufferCapacity = 8)
+
+    /** Read on a worker each time the bar opens: whether any app handles a web search. */
+    @Volatile private var webSearchAvailable = false
 
     private val container get() = (application as GhostdeckApp).container
 
@@ -292,6 +303,8 @@ class MainActivity : ComponentActivity() {
             if (labsUnlock.onVolumeDown(true)) unlockLabs()
             return true
         }
+        // On home, a typed character opens the Command Bar with it (keys a focused field takes never get here).
+        if (!settingsOpen) typedChar(event)?.let { if (typedKeys.tryEmit(it)) return true }
         return super.onKeyDown(keyCode, event)
     }
 
@@ -338,6 +351,33 @@ class MainActivity : ComponentActivity() {
                 container.accentArgb = tokens.accent.toArgb()
             }
             LaunchedEffect(state.prefs.labsUnlocked) { labsUnlock.syncUnlocked(state.prefs.labsUnlocked) }
+            // The Command Bar's index follows the catalog and hidden apps, built off the main thread.
+            val searchable = remember(state.apps, state.unavailableUsers, state.layout.hidden) {
+                CatalogState(state.apps, state.unavailableUsers).visibleApps().filter { it.key !in state.layout.hidden }
+            }
+            val latestSearchable by rememberUpdatedState(searchable)
+            LaunchedEffect(searchable) {
+                withContext(Dispatchers.Default) {
+                    container.searchEngine.index(searchable, container.shortcutIndex.shortcuts(searchable, force = true))
+                }
+            }
+            val barScope = rememberCoroutineScope()
+            val commandBar = remember {
+                CommandBarDeps(
+                    engine = container.searchEngine,
+                    context = {
+                        SearchContext(System.currentTimeMillis(), container.signals.signals.value, webSearchAvailable = webSearchAvailable)
+                    },
+                    run = container.actionRunner::run,
+                    refreshShortcuts = {
+                        barScope.launch(Dispatchers.Default) {
+                            webSearchAvailable = container.actionRunner.webSearchAvailable()
+                            val apps = latestSearchable
+                            container.searchEngine.index(apps, container.shortcutIndex.shortcuts(apps))
+                        }
+                    },
+                )
+            }
             val homeShowing = state.loaded && state.prefs.onboardingDone && !settingsOpen
             val darkBarIcons = barIconsDark(wallpaperHints, homeShowing)
             LaunchedEffect(darkBarIcons) { applyBarStyle(darkBarIcons) }
@@ -366,7 +406,9 @@ class MainActivity : ComponentActivity() {
                             onDoneEditing = { viewModel.setEditing(false) },
                             onLayoutChange = viewModel::updateLayout,
                             onOpenSettings = { settingsOpen = true },
-                            onSwipeUp = {}, // Command Bar arrives in a later milestone
+                            onSwipeUp = {},
+                            commandBar = commandBar,
+                            typedKeys = typedKeys,
                             onSwipeDown = { expandNotificationShade(this) },
                             widgets = container.widgets,
                             widgetProviders = { w, h -> WidgetProviders(this, w, h) },

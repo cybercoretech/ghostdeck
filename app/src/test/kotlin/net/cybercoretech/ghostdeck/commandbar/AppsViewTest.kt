@@ -1,4 +1,4 @@
-package net.cybercoretech.ghostdeck.home.drawer
+package net.cybercoretech.ghostdeck.commandbar
 
 import android.content.Context
 import android.graphics.Rect
@@ -16,7 +16,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
-import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.test.core.app.ApplicationProvider
 import net.cybercoretech.ghostdeck.badges.BadgeCounts
 import net.cybercoretech.ghostdeck.catalog.AppEntry
@@ -41,7 +45,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-class AppDrawerTest {
+class AppsViewTest {
     @get:Rule val rule = createComposeRule()
     private val ctx: Context = ApplicationProvider.getApplicationContext()
 
@@ -69,7 +73,7 @@ class AppDrawerTest {
         showShortcuts = {},
     )
 
-    private fun drawer(
+    private fun appsView(
         apps: List<AppEntry>,
         hidden: Set<AppKey> = emptySet(),
         badges: Map<String, Int> = emptyMap(),
@@ -77,12 +81,13 @@ class AppDrawerTest {
         grid: GridSize = GridSize(),
         onLaunch: (AppEntry, Rect?) -> Unit = { _, _ -> },
         onLongPress: (AppEntry) -> Unit = {},
-        onClose: () -> Unit = {},
+        onPullDown: () -> Unit = {},
+        header: LazyGridScope.() -> Unit = {},
     ) {
         val tileEnv = env(apps, badges, badgeStyle)
         rule.setContent {
             GhostdeckTheme(ThemeRepository(ctx).load("ghostdeck")) {
-                AppDrawer(apps, hidden, tileEnv, onLaunch, onLongPress, onClose, grid = grid)
+                AppsView(apps, hidden, tileEnv, grid, onLaunch, onLongPress, onPullDown, header = header)
             }
         }
     }
@@ -139,7 +144,7 @@ class AppDrawerTest {
     @Test fun hiddenAppsAreExcluded() {
         val alpha = entry("Alpha")
         val beta = entry("Beta")
-        drawer(listOf(alpha, beta), hidden = setOf(beta.key))
+        appsView(listOf(alpha, beta), hidden = setOf(beta.key))
         rule.onNodeWithTag("drawer-app-com.alpha-0").assertIsDisplayed()
         rule.onAllNodesWithTag("drawer-app-com.beta-0").assertCountEquals(0)
     }
@@ -147,7 +152,7 @@ class AppDrawerTest {
     @Test fun tappingALetterScrollsToItsSection() {
         val apps = manyApps()
         var closes = 0
-        drawer(apps, onClose = { closes++ })
+        appsView(apps, onPullDown = { closes++ })
         rule.onNodeWithTag("drawer-letter-Z").performClick()
         rule.onNodeWithTag("drawer-header-Z").assertIsDisplayed()
         rule.onNodeWithTag("drawer-app-com.z0-0").assertIsDisplayed()
@@ -156,7 +161,7 @@ class AppDrawerTest {
 
     @Test fun tappingAnEmptyLetterDoesNothing() {
         // N and O have no apps, so the strip's N has no section to jump to.
-        drawer(manyApps('A'..'M') + manyApps('P'..'Z'))
+        appsView(manyApps('A'..'M') + manyApps('P'..'Z'))
         rule.onNodeWithTag("drawer-letter-N").performClick()
         rule.onNodeWithTag("drawer-app-com.a0-0").assertIsDisplayed()
     }
@@ -164,7 +169,7 @@ class AppDrawerTest {
     @Test fun aWorkAppShowsItsProfileBadgeAndCount() {
         val slack = entry("Slack", ProfileKind.WORK, user = 10)
         val notes = entry("Notes")
-        drawer(
+        appsView(
             listOf(slack, notes),
             badges = mapOf(BadgeCounts.key("com.slack", 10) to 3),
             badgeStyle = BadgeStyle.NUMERIC,
@@ -178,7 +183,7 @@ class AppDrawerTest {
     }
 
     @Test fun offDrawsNoBadgeInTheDrawer() {
-        drawer(
+        appsView(
             listOf(entry("Alpha")),
             badges = mapOf(BadgeCounts.key("com.alpha", 0) to 5),
             badgeStyle = BadgeStyle.OFF,
@@ -189,7 +194,7 @@ class AppDrawerTest {
 
     @Test fun aWorkAppIsDescribedOnce() {
         val slack = entry("Slack", ProfileKind.WORK, user = 10)
-        drawer(
+        appsView(
             listOf(slack),
             badges = mapOf(BadgeCounts.key("com.slack", 10) to 3),
             badgeStyle = BadgeStyle.NUMERIC,
@@ -201,36 +206,17 @@ class AppDrawerTest {
         rule.onAllNodesWithTag("drawer-badge-com.slack-10-count").assertCountEquals(0)
     }
 
-    @Test fun searchFieldIsA48dpLabelledAndClearableField() {
-        drawer(listOf(entry("Alpha"), entry("Beta")))
-        rule.onNodeWithTag("drawer-search").assertHeightIsAtLeast(48.dp)
-            .assertContentDescriptionEquals("Search apps")
-        rule.onNodeWithTag("drawer-search").performTextInput("bet")
-        rule.onAllNodesWithTag("drawer-app-com.alpha-0").assertCountEquals(0)
-        rule.onNodeWithTag("drawer-search-clear").performClick()
-        rule.onNodeWithTag("drawer-app-com.alpha-0").assertIsDisplayed()
-    }
-
-    @Test fun searchAfterScrollingGoesBackToTheTop() {
-        drawer(manyApps())
-        rule.onNodeWithTag("drawer-letter-Z").performClick()
-        rule.onNodeWithTag("drawer-app-com.z0-0").assertIsDisplayed()
-        // The filtered list is one row: the grid must not stay past its end.
-        rule.onNodeWithTag("drawer-search").performTextInput("a0")
-        rule.onNodeWithTag("drawer-app-com.a0-0").assertIsDisplayed()
-    }
-
     @Test fun gridFollowsTheHomeColumnCount() {
         val apps = listOf(entry("A0"), entry("A1"), entry("A2"), entry("A3"))
-        drawer(apps, grid = GridSize(cols = 3))
+        appsView(apps, grid = GridSize(cols = 3))
         val tops = apps.map { rule.onNodeWithTag("drawer-app-${it.key.packageName}-0").fetchSemanticsNode().boundsInRoot.top }
         assertTrue("three in the first row", kotlin.math.abs(tops[0] - tops[2]) < 0.5f)
         assertTrue("the fourth wraps to the next row", tops[3] > tops[2])
     }
 
-    @Test fun swipingDownOnTheGridClosesTheDrawer() {
+    @Test fun swipingDownAtTheTopPullsDown() {
         var closes = 0
-        drawer(manyApps(), onClose = { closes++ })
+        appsView(manyApps(), onPullDown = { closes++ })
         rule.onNodeWithTag("drawer-grid").performTouchInput { swipeDown() }
         // Once is enough: in the app the drawer leaves the composition after onClose (the test keeps it).
         assertTrue("a pull down past the top of the grid closes", closes >= 1)
@@ -239,23 +225,41 @@ class AppDrawerTest {
     @Test fun theStripReachesTheOtherBucket() {
         val blank = AppEntry(AppKey("com.blank", "com.blank.Main", 0), "", ProfileKind.PERSONAL)
         val digits = AppEntry(AppKey("com.ball", "com.ball.Main", 0), "8 Ball", ProfileKind.PERSONAL)
-        drawer(listOf(blank, digits))
+        appsView(listOf(blank, digits))
         rule.onNodeWithTag("drawer-letter-…").performClick()
         rule.onNodeWithTag("drawer-header-…").assertIsDisplayed()
     }
 
+    @Test fun theStripReachesANonLatinSection() {
+        appsView(listOf(entry("Ωmega"), entry("Alpha")))
+        rule.onNodeWithTag("drawer-letter-Ω").performClick()
+        rule.onNodeWithTag("drawer-header-Ω").assertIsDisplayed()
+    }
+
     @Test fun aCancelledScrubClearsTheBubble() {
-        drawer(manyApps())
+        appsView(manyApps())
         rule.onNodeWithTag("drawer-letter-M").performTouchInput { down(center) }
         rule.onNodeWithTag("drawer-scrub-bubble").assertIsDisplayed()
-        // The system can take the gesture away (a notification shade pull, the drawer closing): no lift arrives.
+        // The system can take the gesture away (a notification shade pull, the bar closing): no lift arrives.
         rule.onNodeWithTag("drawer-letter-M").performTouchInput { cancel() }
         rule.onAllNodesWithTag("drawer-scrub-bubble").assertCountEquals(0)
     }
 
-    @Test fun theStripReachesANonLatinSection() {
-        drawer(listOf(entry("Ωmega"), entry("Alpha")))
-        rule.onNodeWithTag("drawer-letter-Ω").performClick()
-        rule.onNodeWithTag("drawer-header-Ω").assertIsDisplayed()
+    @Test fun headerSlotIsDrawnAboveTheLetters() {
+        appsView(manyApps('A'..'C'), header = {
+            item(key = "test-header", span = { GridItemSpan(maxLineSpan) }) { Text("Recent", Modifier.testTag("test-header")) }
+        })
+        val header = rule.onNodeWithTag("test-header").fetchSemanticsNode().boundsInRoot
+        val letterA = rule.onNodeWithTag("drawer-header-A").fetchSemanticsNode().boundsInRoot
+        assertTrue(header.bottom <= letterA.top)
+    }
+
+    @Test fun lettersStillJumpRightBelowAHeader() {
+        // A tall header (40 full-width rows) shifts every grid index: the strip must account for it.
+        appsView(manyApps(), header = {
+            repeat(40) { i -> item(key = "h$i", span = { GridItemSpan(maxLineSpan) }) { Text("row $i") } }
+        })
+        rule.onNodeWithTag("drawer-letter-Z").performClick()
+        rule.onNodeWithTag("drawer-header-Z").assertIsDisplayed()
     }
 }

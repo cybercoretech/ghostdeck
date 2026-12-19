@@ -1,0 +1,150 @@
+package net.cybercoretech.ghostdeck.commandbar
+
+import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipeUp
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.MutableSharedFlow
+import net.cybercoretech.ghostdeck.catalog.AppEntry
+import net.cybercoretech.ghostdeck.catalog.ProfileKind
+import net.cybercoretech.ghostdeck.home.FakeIcons
+import net.cybercoretech.ghostdeck.home.FakeLauncher
+import net.cybercoretech.ghostdeck.home.HomeScreen
+import net.cybercoretech.ghostdeck.home.HomeUiState
+import net.cybercoretech.ghostdeck.model.AppItem
+import net.cybercoretech.ghostdeck.model.AppKey
+import net.cybercoretech.ghostdeck.model.Layout
+import net.cybercoretech.ghostdeck.model.Page
+import net.cybercoretech.ghostdeck.model.Placed
+import net.cybercoretech.ghostdeck.model.cell
+import net.cybercoretech.ghostdeck.testutil.RobolectricMotion
+import net.cybercoretech.ghostdeck.ui.theme.ThemeRepository
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+@OptIn(ExperimentalTestApi::class)
+class HomeCommandBarTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    private val ctx: Context = ApplicationProvider.getApplicationContext()
+    private val launcher = FakeLauncher()
+    private val typed = MutableSharedFlow<Char>(extraBufferCapacity = 4)
+    private val homePresses = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private var settingsOpened = 0
+    private var editing by mutableStateOf(false)
+
+    @Before fun animationsOff() = RobolectricMotion.disableAnimations(ctx)
+
+    private val signal = AppKey("org.thoughtcrime.securesms", "Main", 0)
+    private val notes = AppKey("com.notes", "Main", 0)
+    private val apps = mapOf(
+        signal to AppEntry(signal, "Signal", ProfileKind.PERSONAL),
+        notes to AppEntry(notes, "Notes", ProfileKind.PERSONAL),
+    )
+
+    private fun show() {
+        val pack = ThemeRepository(ctx).load("ghostdeck")
+        val layout = Layout(pages = listOf(Page(listOf(Placed(AppItem("n", notes), cell(0, 0))))))
+        rule.setContent {
+            HomeScreen(
+                state = HomeUiState(layout, apps, emptySet(), editing = editing),
+                pack = pack, launcher = launcher, icons = FakeIcons(), homePresses = homePresses,
+                onPageChanged = {}, onSwipeUp = {}, onSwipeDown = {},
+                onOpenSettings = { settingsOpened++ },
+                typedKeys = typed,
+            )
+        }
+    }
+
+    private fun openBar() {
+        rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
+        rule.onNodeWithTag("command-bar").assertIsDisplayed()
+    }
+
+    /** Types [text] and waits for the search (off the main thread) to show a first row. */
+    private fun type(text: String) {
+        rule.onNodeWithTag("command-input").performTextInput(text)
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("command-result-0").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun enter() {
+        rule.onNodeWithTag("command-input").performKeyInput { pressKey(Key.Enter) }
+        rule.waitForIdle()
+    }
+
+    @Test fun swipeUpOpensTheBar() {
+        show()
+        openBar()
+        rule.onAllNodesWithTag("app-drawer").assertCountEquals(0)
+    }
+
+    @Test fun runningAnAppLaunchesAndCloses() {
+        show()
+        openBar()
+        type("sig")
+        enter()
+        assertEquals(listOf(signal), launcher.launched)
+        rule.onAllNodesWithTag("command-bar").assertCountEquals(0)
+    }
+
+    @Test fun typedKeyOpensTheBarPrefilled() {
+        show()
+        rule.runOnUiThread { typed.tryEmit('s') }
+        rule.waitForIdle()
+        rule.onNodeWithTag("command-input").assertTextEquals("s")
+    }
+
+    @Test fun typedKeyIgnoredWhileEditing() {
+        editing = true
+        show()
+        rule.runOnUiThread { typed.tryEmit('s') }
+        rule.waitForIdle()
+        rule.onAllNodesWithTag("command-bar").assertCountEquals(0)
+    }
+
+    @Test fun homePressClosesTheBar() {
+        show()
+        openBar()
+        rule.runOnUiThread { homePresses.tryEmit(Unit) }
+        rule.waitForIdle()
+        rule.onAllNodesWithTag("command-bar").assertCountEquals(0)
+    }
+
+    @Test fun noticeRowsKeepTheBarOpen() {
+        show()
+        openBar()
+        type("deck car")
+        enter()
+        rule.onNodeWithTag("command-bar").assertIsDisplayed()
+    }
+
+    @Test fun ghostdeckSettingsRowOpensOurSettings() {
+        show()
+        openBar()
+        type("ghostdeck")
+        enter()
+        assertEquals(1, settingsOpened)
+        rule.onAllNodesWithTag("command-bar").assertCountEquals(0)
+    }
+}

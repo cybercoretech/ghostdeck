@@ -7,4 +7,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "Ghostdeck"
-include(":app", ":core:model", ":core:data", ":interaction:home")
+include(":app", ":core:model", ":core:data", ":engine:search", ":interaction:home")

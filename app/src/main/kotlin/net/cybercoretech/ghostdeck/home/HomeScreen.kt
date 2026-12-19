@@ -94,7 +94,16 @@ import net.cybercoretech.ghostdeck.home.edit.EditSession
 import net.cybercoretech.ghostdeck.home.edit.ItemMenu
 import net.cybercoretech.ghostdeck.home.edit.MIN_TOUCH
 import net.cybercoretech.ghostdeck.home.edit.editGestures
-import net.cybercoretech.ghostdeck.home.drawer.AppDrawer
+import net.cybercoretech.ghostdeck.commandbar.CommandBar
+import net.cybercoretech.ghostdeck.commandbar.CommandBarDeps
+import net.cybercoretech.ghostdeck.commandbar.CommandBarState
+import net.cybercoretech.ghostdeck.model.OpenApp
+import net.cybercoretech.ghostdeck.model.OpenSettings
+import net.cybercoretech.ghostdeck.model.SettingsTarget
+import net.cybercoretech.ghostdeck.search.SearchContext
+import net.cybercoretech.ghostdeck.search.SearchEngine
+import net.cybercoretech.ghostdeck.search.recent
+import kotlinx.coroutines.flow.emptyFlow
 import net.cybercoretech.ghostdeck.model.AppItem
 import net.cybercoretech.ghostdeck.model.AppKey
 import net.cybercoretech.ghostdeck.model.ItemIds
@@ -137,7 +146,7 @@ private const val EDGE_DP = 40
 private const val EDGE_TICK_MS = 100L
 private const val EDGE_HOLD_MS = 500L
 
-/** What the item menu is open on: a home item (looked up in the layout) or a drawer app (which is not in it). */
+/** What the item menu is open on: a home item (looked up in the layout) or a Command Bar app (which is not in it). */
 private sealed interface MenuTarget {
     data class Home(val itemId: String) : MenuTarget
     data class Drawer(val item: Item) : MenuTarget
@@ -178,6 +187,10 @@ fun HomeScreen(
     onPickProvider: (ProviderEntry) -> Unit = {},
     /** True while a bind is in flight: the picker's Android widget rows are disabled. */
     widgetBusy: Boolean = false,
+    /** The Command Bar's engine and runners; null gives a plain engine that only opens apps (tests). */
+    commandBar: CommandBarDeps? = null,
+    /** Printable keys typed on home (a hardware keyboard): each opens the bar with that character. */
+    typedKeys: Flow<Char> = emptyFlow(),
 ) {
     GhostdeckTheme(pack) {
         val registry = widgets ?: remember { WidgetRegistry() }
@@ -192,14 +205,27 @@ fun HomeScreen(
         var showWidgetPicker by remember { mutableStateOf(false) }
         var rootWidth by remember { mutableIntStateOf(0) }
         var panelOpen by remember { mutableStateOf(false) }
-        var drawerOpen by rememberSaveable { mutableStateOf(false) }
+        var barOpen by rememberSaveable { mutableStateOf(false) }
+        var barInitial by remember { mutableStateOf("") }
+        val barApps = remember(state.apps, state.unavailableUsers) { CatalogState(state.apps, state.unavailableUsers).visibleApps() }
+        val hiddenApps = state.layout.hidden
+        val fallbackDeps = remember(launcher, barApps, hiddenApps) {
+            if (commandBar != null) null
+            else CommandBarDeps(
+                engine = SearchEngine().apply { index(barApps.filter { it.key !in hiddenApps }, emptyList()) },
+                context = { SearchContext(System.currentTimeMillis(), webSearchAvailable = false) },
+                run = { action, bounds -> if (action is OpenApp) { launcher.launch(action.app, bounds); true } else false },
+                refreshShortcuts = {},
+            )
+        }
+        val barDeps = commandBar ?: fallbackDeps!!
         val panelEnabled = state.prefs.leftPanel && !state.editing
         if (!panelEnabled && panelOpen) panelOpen = false
         // One source of truth for "a layer is open over home": every gesture and edit path asks this
         // instead of repeating (and drifting from) its own list.
         val overlayOpen = {
             menu != null || showPicker || showWidgetPicker || openFolderId != null ||
-                panelOpen || renaming != null || drawerOpen
+                panelOpen || renaming != null || barOpen
         }
 
         // isSystemApp is a binder call: it is answered from a cache that fills off the main thread when editing starts.
@@ -297,10 +323,20 @@ fun HomeScreen(
                 showPicker = false
                 showWidgetPicker = false
                 panelOpen = false
-                drawerOpen = false
+                barOpen = false
                 if (latestEditing) latestDoneEditing()
                 if (latestReduceMotion) pagerState.scrollToPage(0) else pagerState.animateScrollToPage(0)
             }
+        }
+        val latestBarDeps by rememberUpdatedState(barDeps)
+        fun openBar(initial: String) {
+            barInitial = initial
+            barOpen = true
+            latestBarDeps.refreshShortcuts()
+        }
+        // A key typed on home opens the bar with it, unless something else is open (spec 5.8).
+        LaunchedEffect(typedKeys) {
+            typedKeys.collect { c -> if (!latestEditing && !overlayOpen()) openBar(c.toString()) }
         }
         LaunchedEffect(pagerState) { snapshotFlow { pagerState.settledPage }.collect(onPageChanged) }
         // The view model moved the current page (a widget was added on another page): follow it. Swipes report to the
@@ -312,7 +348,7 @@ fun HomeScreen(
             }
         }
         // Back closes the topmost layer: item menu, rename dialog, picker, folder sheet, then edit mode.
-        // The drawer owns Back itself (AppDrawer's BackHandler), disabled while the menu is over it.
+        // The Command Bar owns Back itself (its BackHandler), disabled while the menu is over it.
         BackHandler(enabled = renaming != null || menu != null || showPicker || showWidgetPicker || openFolderId != null || state.editing) {
             when {
                 menu != null -> menu = null
@@ -385,13 +421,13 @@ fun HomeScreen(
                 detectVerticalDragGestures(
                     onDragStart = { total = 0f },
                     onDragEnd = {
-                        if (drawerOpen) {
-                            // A downward drag on the open drawer closes it (spec Goal), and must not
-                            // reach home's swipe-down. The menu over it owns its own gestures.
-                            if (menu == null && total >= thresholdPx) drawerOpen = false
+                        if (barOpen) {
+                            // A downward drag on the open bar closes it, and must not reach home's
+                            // swipe-down. The menu over it owns its own gestures.
+                            if (menu == null && total >= thresholdPx) barOpen = false
                         } else if (total <= -thresholdPx) {
-                            // Nothing else open: the upward page swipe is the drawer's gesture.
-                            if (!latestEditing && !overlayOpen()) drawerOpen = true
+                            // Nothing else open: the upward page swipe opens the Command Bar.
+                            if (!latestEditing && !overlayOpen()) openBar("")
                             onSwipeUp()
                         } else if (total >= thresholdPx) onSwipeDown()
                     },
@@ -430,20 +466,33 @@ fun HomeScreen(
                 if (pageCount > 1) PageDots(pagerState, pageCount, tokens)
                 Dock(state.layout.dock, env)
             }
-            if (drawerOpen) {
-                AppDrawer(
-                    apps = remember(state.apps, state.unavailableUsers) { CatalogState(state.apps, state.unavailableUsers).visibleApps() },
-                    hidden = state.layout.hidden,
+            if (barOpen) {
+                val barScope = rememberCoroutineScope()
+                val barState = remember {
+                    CommandBarState({ q -> withContext(Dispatchers.Default) { latestBarDeps.engine.search(q, latestBarDeps.context()) } }, barScope)
+                }
+                val recent = remember(barDeps, barApps) { barDeps.engine.recent(barDeps.context(), state.layout.grid.cols) }
+                CommandBar(
+                    state = barState,
+                    apps = barApps,
+                    hidden = hiddenApps,
+                    recent = recent,
                     env = env,
-                    onLaunch = { entry, bounds ->
-                        launcher.launch(entry.key, bounds)
-                        // Launching an app leaves the drawer (spec Goal).
-                        drawerOpen = false
-                    },
-                    onLongPress = { menu = MenuTarget.Drawer(AppItem(ItemIds.new(), it.key)) },
-                    onClose = { drawerOpen = false },
-                    backEnabled = menu == null,
                     grid = state.layout.grid,
+                    onRun = { result, bounds ->
+                        val action = result.action
+                        // A notice (a verb that comes later) explains itself and keeps the bar up.
+                        if (action != null) {
+                            barOpen = false
+                            // Our own settings are a screen of this activity, not an intent.
+                            if (action is OpenSettings && action.target == SettingsTarget.GHOSTDECK) onOpenSettings()
+                            else barDeps.run(action, bounds)
+                        }
+                    },
+                    onLongPressApp = { menu = MenuTarget.Drawer(AppItem(ItemIds.new(), it.key)) },
+                    onClose = { barOpen = false },
+                    backEnabled = menu == null,
+                    initialText = barInitial,
                 )
             }
             state.loadIssue?.let { LoadIssueBanner(it, onDismissIssue, Modifier.align(Alignment.TopCenter)) }
@@ -470,7 +519,7 @@ fun HomeScreen(
                         onLayoutChange = onLayoutChange, onOutcome = ::handle, onClose = { menu = null },
                         onStartEditing = { if (!state.editing) onEmptyLongPress() },
                         onRename = { renaming = item as? FolderItem; menu = null },
-                        // A drawer app is not in the layout: the menu must not offer home-only actions.
+                        // A Command Bar app is not in the layout: the menu must not offer home-only actions.
                         inLayout = target is MenuTarget.Home,
                     )
                 }

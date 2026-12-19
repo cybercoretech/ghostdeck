@@ -710,11 +710,11 @@ class HomeScreenTest {
         rule.onAllNodesWithTag("left-panel").assertCountEquals(0)
     }
 
-    @Test fun leftPanelSwipeIsIgnoredWhileTheDrawerIsOpen() {
+    @Test fun leftPanelSwipeIsIgnoredWhileTheBarIsOpen() {
         showWidgets(page(Placed(TileItem("t", TileKind.CLOCK), cell(0, 0, 2, 2))), registry(), prefs = Prefs(leftPanel = true))
         rule.onNodeWithTag("page-grid").performTouchInput { swipeUp() }
-        rule.onNodeWithTag("app-drawer").assertIsDisplayed()
-        rule.onNodeWithTag("app-drawer").performTouchInput { swipeRight() }
+        rule.onNodeWithTag("command-bar").assertIsDisplayed()
+        rule.onNodeWithTag("command-bar").performTouchInput { swipeRight() }
         rule.onAllNodesWithTag("left-panel").assertCountEquals(0)
     }
 

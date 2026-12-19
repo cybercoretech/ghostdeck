@@ -1,4 +1,4 @@
-package net.cybercoretech.ghostdeck.home.drawer
+package net.cybercoretech.ghostdeck.commandbar
 
 import android.graphics.Rect
 import androidx.activity.compose.BackHandler
@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -151,34 +152,33 @@ private fun List<DrawerRow>.indexOfSection(letter: String): Int =
     indexOfFirst { it is DrawerRow.Header && it.letter == letter }
 
 /**
- * The full-screen app drawer: a search field, an A-Z grid of [apps] (minus [hidden]) and a right-edge
- * letter strip that jumps to a section. Tiles launch through [onLaunch] and long-press through
- * [onLongPress]; a tap on empty space or Back calls [onClose]. [backEnabled] is false while a layer
- * above the drawer (the item menu) owns Back.
+ * The A-Z apps view (from the PR #4 drawer): a grid of [apps] (minus [hidden]) with letter headers, a right-edge
+ * letter strip that jumps to a section, badges and profile marks. Tiles launch through [onLaunch] and long-press
+ * through [onLongPress]; a pull down past the top of the grid calls [onPullDown]. [header] items are drawn
+ * full-width above the letters (the bar's Recent row).
  */
 @Composable
-fun AppDrawer(
+fun AppsView(
     apps: List<AppEntry>,
     hidden: Set<AppKey>,
     env: TileEnv,
+    /** The home grid: the view follows its column count (no separate drawer grid size). */
+    grid: GridSize,
     onLaunch: (AppEntry, Rect?) -> Unit,
     onLongPress: (AppEntry) -> Unit,
-    onClose: () -> Unit,
-    backEnabled: Boolean = true,
-    /** The home grid: the drawer follows its column count (spec Non-goals: no separate drawer grid size). */
-    grid: GridSize = GridSize(),
+    onPullDown: () -> Unit,
+    modifier: Modifier = Modifier,
+    header: LazyGridScope.() -> Unit = {},
 ) {
     val tokens = LocalTokens.current
-    var query by rememberSaveable { mutableStateOf("") }
     val shown = remember(apps, hidden) { apps.filter { it.key !in hidden } }
-    val rows = remember(shown, query) { drawerRows(shown, query) }
+    val rows = remember(shown) { drawerRows(shown, "") }
     val gridState = rememberLazyGridState()
-    BackHandler(enabled = backEnabled) { onClose() }
-    // A downward drag past the top of the grid closes too (spec Goal: swipe down closes the drawer).
+    // A downward drag past the top of the grid pulls down (the drawer and the bar close on it).
     val closeThreshold = with(LocalDensity.current) { SWIPE_CLOSE.toPx() }
     val pulledDown = remember { floatArrayOf(0f) }
     val fired = remember { booleanArrayOf(false) }
-    val latestOnClose = rememberUpdatedState(onClose)
+    val latestOnPullDown = rememberUpdatedState(onPullDown)
     val closeOnOverscroll = remember(gridState, closeThreshold) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -205,7 +205,7 @@ fun AppDrawer(
                 if (pulledDown[0] >= closeThreshold) {
                     pulledDown[0] = 0f
                     fired[0] = true
-                    latestOnClose.value()
+                    latestOnPullDown.value()
                 }
                 return Offset.Zero
             }
@@ -215,92 +215,41 @@ fun AppDrawer(
     LaunchedEffect(rows.size) {
         if (rows.isNotEmpty() && gridState.firstVisibleItemIndex > rows.lastIndex) gridState.scrollToItem(0)
     }
-    Box(
-        Modifier.fillMaxSize().testTag("app-drawer")
-            .background(tokens.glass.copy(alpha = tokens.glassAlpha))
-            .nestedScroll(closeOnOverscroll)
-            // A tap on empty space (the scrim) closes. Taps on the field, tiles or letters are consumed first.
-            .pointerInput(Unit) { detectTapGestures { onClose() } },
-    ) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(12.dp)) {
-            DrawerSearch(query, onChange = { query = it })
-            Box(Modifier.fillMaxWidth().weight(1f)) {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(grid.cols),
-                    state = gridState,
-                    contentPadding = PaddingValues(end = LETTER_STRIP_WIDTH, bottom = 24.dp),
-                    modifier = Modifier.fillMaxSize().testTag("drawer-grid"),
-                ) {
-                    rows.forEach { row ->
-                        when (row) {
-                            is DrawerRow.Header -> item(key = "header-${row.letter}", span = { GridItemSpan(maxLineSpan) }) {
-                                DrawerHeader(row.letter)
-                            }
-                            is DrawerRow.App -> item(key = "app-${row.entry.key.packageName}-${row.entry.key.className}-${row.entry.key.userSerial}") {
-                                DrawerAppTile(row.entry, env, onLaunch, onLongPress)
-                            }
-                        }
+    Box(modifier.fillMaxWidth().nestedScroll(closeOnOverscroll)) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(grid.cols),
+            state = gridState,
+            contentPadding = PaddingValues(end = LETTER_STRIP_WIDTH, bottom = 24.dp),
+            modifier = Modifier.fillMaxSize().testTag("drawer-grid"),
+        ) {
+            header()
+            rows.forEach { row ->
+                when (row) {
+                    is DrawerRow.Header -> item(key = "header-${row.letter}", span = { GridItemSpan(maxLineSpan) }) {
+                        DrawerHeader(row.letter)
                     }
-                }
-                var scrubLetter by remember { mutableStateOf<String?>(null) }
-                LetterStrip(
-                    Modifier.align(Alignment.CenterEnd),
-                    rows = rows,
-                    gridState = gridState,
-                    scrubLetter = scrubLetter,
-                    onScrub = { scrubLetter = it },
-                )
-                // The letter the finger is on, so a scrub across a 48 dp strip stays legible.
-                scrubLetter?.let { letter ->
-                    Box(
-                        Modifier.align(Alignment.Center).size(72.dp).testTag("drawer-scrub-bubble")
-                            .background(tokens.glass.copy(alpha = tokens.glassAlpha), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(letter, color = tokens.accent, fontFamily = GhostdeckFonts.display, fontWeight = FontWeight.Bold, fontSize = 30.sp)
+                    is DrawerRow.App -> item(key = "app-${row.entry.key.packageName}-${row.entry.key.className}-${row.entry.key.userSerial}") {
+                        DrawerAppTile(row.entry, env, onLaunch, onLongPress)
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun DrawerSearch(query: String, onChange: (String) -> Unit) {
-    val tokens = LocalTokens.current
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = MIN_TOUCH)
-            .background(tokens.border.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BasicTextField(
-            value = query,
-            onValueChange = onChange,
-            singleLine = true,
-            textStyle = TextStyle(color = tokens.text, fontFamily = GhostdeckFonts.ui, fontSize = 16.sp),
-            cursorBrush = SolidColor(tokens.accent),
-            modifier = Modifier.weight(1f).heightIn(min = MIN_TOUCH).testTag("drawer-search")
-                .semantics { contentDescription = "Search apps" },
-            decorationBox = { field ->
-                Box(Modifier.fillMaxWidth()) {
-                    // The field's own description names it; the placeholder is only visual.
-                    if (query.isEmpty()) Text(
-                        "Search apps", Modifier.clearAndSetSemantics {},
-                        color = tokens.muted, fontFamily = GhostdeckFonts.ui, fontSize = 16.sp,
-                    )
-                    field()
-                }
-            },
+        var scrubLetter by remember { mutableStateOf<String?>(null) }
+        LetterStrip(
+            Modifier.align(Alignment.CenterEnd),
+            rows = rows,
+            gridState = gridState,
+            scrubLetter = scrubLetter,
+            onScrub = { scrubLetter = it },
         )
-        if (query.isNotEmpty()) {
+        // The letter the finger is on, so a scrub across a 48 dp strip stays legible.
+        scrubLetter?.let { letter ->
             Box(
-                Modifier.size(MIN_TOUCH).testTag("drawer-search-clear")
-                    .clickable { onChange("") }
-                    .semantics { contentDescription = "Clear search" },
+                Modifier.align(Alignment.Center).size(72.dp).testTag("drawer-scrub-bubble")
+                    .background(tokens.glass.copy(alpha = tokens.glassAlpha), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("×", Modifier.clearAndSetSemantics {}, color = tokens.muted, fontFamily = GhostdeckFonts.ui, fontSize = 22.sp)
+                Text(letter, color = tokens.accent, fontFamily = GhostdeckFonts.display, fontWeight = FontWeight.Bold, fontSize = 30.sp)
             }
         }
     }
@@ -327,8 +276,10 @@ private fun LetterStrip(
     fun jumpTo(letter: String) {
         // Cancel first, even for a letter with no section: an earlier glide must not keep running.
         jump?.cancel()
-        val index = rows.indexOfSection(letter)
-        if (index < 0) return
+        val section = rows.indexOfSection(letter)
+        if (section < 0) return
+        // Header items (the bar's Recent row) come before the A-Z rows in the grid.
+        val index = section + (gridState.layoutInfo.totalItemsCount - rows.size).coerceAtLeast(0)
         // A fast scrub changes letter many times: the newest jump wins over the one still gliding.
         jump = scope.launch { gridState.animateScrollToItem(index) }
     }
@@ -389,7 +340,7 @@ private fun DrawerHeader(letter: String) {
 }
 
 @Composable
-private fun DrawerAppTile(entry: AppEntry, env: TileEnv, onLaunch: (AppEntry, Rect?) -> Unit, onLongPress: (AppEntry) -> Unit) {
+internal fun DrawerAppTile(entry: AppEntry, env: TileEnv, onLaunch: (AppEntry, Rect?) -> Unit, onLongPress: (AppEntry) -> Unit) {
     val tokens = LocalTokens.current
     val tag = "${entry.key.packageName}-${entry.key.userSerial}"
     val count = env.badges[BadgeCounts.key(entry.key.packageName, entry.key.userSerial)] ?: 0

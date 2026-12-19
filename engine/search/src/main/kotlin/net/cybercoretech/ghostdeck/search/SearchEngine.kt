@@ -1,0 +1,129 @@
+package net.cybercoretech.ghostdeck.search
+
+import net.cybercoretech.ghostdeck.catalog.AppEntry
+import net.cybercoretech.ghostdeck.catalog.ProfileKind
+import net.cybercoretech.ghostdeck.model.OpenApp
+import net.cybercoretech.ghostdeck.model.OpenSettings
+import net.cybercoretech.ghostdeck.model.OpenShortcut
+import net.cybercoretech.ghostdeck.model.WebSearch
+
+/** Settings titles and keywords, prepared once. */
+private val SETTINGS = SETTINGS_KEYWORDS.map { (target, words) -> target to (listOf(settingsTitle(target)) + words).map(::Prepared) }
+
+/**
+ * The Command Bar's engine: an in-memory index of apps and shortcuts, searched per keystroke (design §5.2).
+ * [index] and [search] may run on different threads: each index is swapped in whole.
+ */
+class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
+    private class IndexedApp(val entry: AppEntry, val label: Prepared, val aliases: List<Prepared>)
+    private class IndexedShortcut(val shortcut: SearchShortcut, val label: Prepared, val appLabel: String)
+    private class Index(val apps: List<IndexedApp>, val shortcuts: List<IndexedShortcut>)
+
+    @Volatile private var current = Index(emptyList(), emptyList())
+
+    /** The indexed apps, for Recent (Task 8). */
+    internal val indexedApps: List<AppEntry> get() = current.apps.map { it.entry }
+
+    /** Callers pass only visible, non-hidden apps; shortcuts of any other app are dropped. */
+    fun index(apps: List<AppEntry>, shortcuts: List<SearchShortcut>) {
+        val labels = apps.associate { (it.key.packageName to it.key.userSerial) to it.label }
+        current = Index(
+            apps.map { IndexedApp(it, Prepared(it.label), aliasesFor(it.key).map(::Prepared)) },
+            shortcuts.mapNotNull { s -> labels[s.packageName to s.userSerial]?.let { IndexedShortcut(s, Prepared(s.label), it) } },
+        )
+    }
+
+    /**
+     * Commands first (calculator, units, timer, alarm, notice), then ranked apps, shortcuts and settings, then
+     * the WEB row last when something handles it; at most [MAX_RESULTS] rows, the WEB row kept.
+     */
+    fun search(raw: String, ctx: SearchContext): List<SearchResult> {
+        val parsed = QueryParser.parse(raw)
+        val commands = commandResults(parsed, ctx)
+        val fuzzyText = when (parsed) {
+            is ParsedQuery.FreeText -> parsed.text
+            // Apps named after the verb ("Timer Pro") still show under the command row.
+            is ParsedQuery.Timer -> parsed.text.substringBefore(' ')
+            is ParsedQuery.Alarm -> parsed.text.substringBefore(' ')
+            else -> null
+        }
+        val ranked = fuzzyText?.let { rank(textResults(it), ctx) }.orEmpty()
+        val webText = when (parsed) {
+            is ParsedQuery.Web -> parsed.text
+            is ParsedQuery.FreeText -> parsed.text.takeIf { it.isNotBlank() }
+            else -> null
+        }
+        val web = webText?.takeIf { ctx.webSearchAvailable }?.let { text ->
+            SearchResult("web:$text", "Search web for \"$text\"", null, ResultKind.WEB, WebSearch(text), null, 0.0, emptyList())
+        }
+        val body = (commands + ranked).take(if (web == null) MAX_RESULTS else MAX_RESULTS - 1)
+        return if (web == null) body else body + web
+    }
+
+    private fun textResults(text: String): List<SearchResult> {
+        val index = current
+        val q = normalize(text)
+        val out = ArrayList<SearchResult>()
+        index.apps.forEach { app ->
+            val m = Matcher.matchPrepared(q, app.label, app.aliases) ?: return@forEach
+            val key = app.entry.key
+            out += SearchResult(
+                id = "app:${key.packageName}/${key.className}/${key.userSerial}",
+                title = app.entry.label,
+                subtitle = profileLabel(app.entry.profile),
+                kind = ResultKind.APP,
+                action = OpenApp(key),
+                app = app.entry,
+                score = m.quality,
+                reasons = listOf(matchReason(m)),
+            )
+        }
+        SETTINGS.forEach { (target, prepared) ->
+            val m = prepared.mapNotNull { Matcher.matchPrepared(q, it) }.maxByOrNull { it.quality } ?: return@forEach
+            out += SearchResult(
+                id = "setting:${target.name}",
+                title = settingsTitle(target),
+                subtitle = "Settings",
+                kind = ResultKind.SETTING,
+                action = OpenSettings(target),
+                app = null,
+                score = m.quality,
+                reasons = listOf(matchReason(m)),
+            )
+        }
+        index.shortcuts.forEach { s ->
+            val m = Matcher.matchPrepared(q, s.label) ?: return@forEach
+            val sc = s.shortcut
+            out += SearchResult(
+                id = "shortcut:${sc.packageName}/${sc.id}/${sc.userSerial}",
+                title = sc.label,
+                subtitle = s.appLabel,
+                kind = ResultKind.SHORTCUT,
+                action = OpenShortcut(sc.packageName, sc.id, sc.userSerial, sc.label),
+                app = null,
+                score = m.quality,
+                reasons = listOf(matchReason(m)),
+            )
+        }
+        return out
+    }
+
+    /** score = match quality x every scorer's factor (skipped with learning off), best first, ties by title. */
+    internal fun rank(results: List<SearchResult>, ctx: SearchContext): List<SearchResult> {
+        val scored = if (!ctx.learning || scorers.isEmpty()) results else results.map { r ->
+            val factors = scorers.mapNotNull { it.factor(r, ctx) }
+            if (factors.isEmpty()) r
+            else r.copy(score = factors.fold(r.score) { s, f -> s * f.factor }, reasons = r.reasons + factors)
+        }
+        return scored.sortedWith(compareByDescending<SearchResult> { it.score }.thenBy { it.title.lowercase() })
+    }
+
+    private fun matchReason(m: Match) =
+        Reason("match", "${m.kind.name.lowercase().replace('_', ' ')} on \"${m.matched}\"", m.quality)
+
+    private fun profileLabel(kind: ProfileKind): String? = when (kind) {
+        ProfileKind.WORK -> "Work"
+        ProfileKind.PRIVATE -> "Private"
+        else -> null
+    }
+}
