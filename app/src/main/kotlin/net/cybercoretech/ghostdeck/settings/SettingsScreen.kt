@@ -52,7 +52,9 @@ import net.cybercoretech.ghostdeck.model.AppKey
 import net.cybercoretech.ghostdeck.model.BadgeStyle
 import net.cybercoretech.ghostdeck.model.GridSize
 import net.cybercoretech.ghostdeck.model.Layout
+import net.cybercoretech.ghostdeck.model.Correction
 import net.cybercoretech.ghostdeck.model.Prefs
+import net.cybercoretech.ghostdeck.search.SearchKnowledge
 import net.cybercoretech.ghostdeck.theme.ThemePack
 import net.cybercoretech.ghostdeck.ui.components.GhostButton
 import net.cybercoretech.ghostdeck.ui.theme.GhostdeckFonts
@@ -64,6 +66,7 @@ import net.cybercoretech.ghostdeck.ui.theme.tokensFor
 private const val PAGE_MAIN = 0
 private const val PAGE_ABOUT = 1
 private const val PAGE_LABS = 2
+private const val PAGE_SEARCH_KNOWS = 3
 
 private val COLS = 3..8
 private val ROWS = 4..10
@@ -94,6 +97,14 @@ fun SettingsScreen(
     onLabsUnlocked: () -> Unit,
     onExportDiagnostics: () -> Unit,
     onClose: () -> Unit,
+    contactsGranted: Boolean = false,
+    usageAccessGranted: Boolean = false,
+    searchKnowledge: SearchKnowledge? = null,
+    onRequestContacts: () -> Unit = {},
+    onOpenUsageAccess: () -> Unit = {},
+    onClearSearchHistory: () -> Unit = {},
+    onRemoveCorrection: (Correction) -> Unit = {},
+    onForgetSearch: () -> Unit = {},
 ) {
     GhostdeckTheme(pack) {
         val tokens = LocalTokens.current
@@ -103,7 +114,7 @@ fun SettingsScreen(
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 GhostButton("Back", { if (page == PAGE_MAIN) onClose() else page = PAGE_MAIN }, tag = "settings-back")
                 Text(
-                    when (page) { PAGE_ABOUT -> "About & Privacy"; PAGE_LABS -> "Labs"; else -> "Settings" },
+                    when (page) { PAGE_ABOUT -> "About & Privacy"; PAGE_LABS -> "Labs"; PAGE_SEARCH_KNOWS -> "What Ghostdeck knows"; else -> "Settings" },
                     Modifier.semantics { heading() }.testTag("settings-title"),
                     color = tokens.text, fontFamily = GhostdeckFonts.display, fontSize = 22.sp,
                 )
@@ -114,6 +125,7 @@ fun SettingsScreen(
             ) {
                 when (page) {
                     PAGE_ABOUT -> AboutPage(versionName) { if (labsUnlock.onVersionTap()) onLabsUnlocked() }
+                    PAGE_SEARCH_KNOWS -> SearchKnowsPage(searchKnowledge, onRemoveCorrection, onForgetSearch)
                     PAGE_LABS -> LabsScreen(
                         prefs = prefs, onPrefs = onPrefs, onExportDiagnostics = onExportDiagnostics,
                         onLock = {
@@ -127,6 +139,12 @@ fun SettingsScreen(
                         onPrefs, onGrid, onDockSlots, onUnhide, onOpenNotificationAccess,
                         onWallpaper = onWallpaper,
                         onAbout = { page = PAGE_ABOUT }, onLabs = { page = PAGE_LABS },
+                        searchSection = {
+                            SearchSection(
+                                prefs, contactsGranted, usageAccessGranted, onPrefs, onRequestContacts, onOpenUsageAccess,
+                                onClearSearchHistory, onKnows = { page = PAGE_SEARCH_KNOWS },
+                            )
+                        },
                     )
                 }
             }
@@ -151,6 +169,7 @@ private fun MainPage(
     onWallpaper: () -> Unit,
     onAbout: () -> Unit,
     onLabs: () -> Unit,
+    searchSection: @Composable () -> Unit = {},
 ) {
     SectionTitle("Theme")
     themes.forEach { p -> ThemeOption(p, selected = p.id == prefs.themePack) { onPrefs { it.copy(themePack = p.id) } } }
@@ -172,6 +191,8 @@ private fun MainPage(
     ToggleRow("Left panel", "Swipe right on the first page for a panel of glanceable tiles.", prefs.leftPanel, "setting-left-panel") {
         onPrefs { p -> p.copy(leftPanel = it) }
     }
+
+    searchSection()
 
     SectionTitle("Icons")
     ChoiceRow("System", "iconstyle-system", selected = prefs.iconStyle == "system") { onPrefs { it.copy(iconStyle = "system", iconPack = null) } }
@@ -235,7 +256,7 @@ private fun AboutPage(versionName: String, onVersionTap: () -> Unit) {
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String) {
     Text(
         text.uppercase(), Modifier.padding(top = 20.dp, bottom = 4.dp).semantics { heading() }.testTag("section-${text.lowercase()}"),
         color = LocalTokens.current.accentAlt, fontFamily = GhostdeckFonts.mono, fontSize = 12.sp,
@@ -303,7 +324,7 @@ private fun ChoiceRow(label: String, tag: String, selected: Boolean, onSelect: (
 }
 
 @Composable
-private fun NavRow(label: String, tag: String, onClick: () -> Unit) {
+internal fun NavRow(label: String, tag: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag(tag).clickable(role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,

@@ -9,6 +9,9 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -96,17 +99,23 @@ fun CommandBar(
     recent: List<AppEntry>,
     env: TileEnv,
     grid: GridSize,
-    onRun: (SearchResult, Rect?) -> Unit,
+    /** A row run, with its index in the results; apps-view taps pass -1. */
+    onRun: (SearchResult, Int, Rect?) -> Unit,
     onLongPressApp: (AppEntry) -> Unit,
     onClose: () -> Unit,
     backEnabled: Boolean = true,
     initialText: String = "",
+    /** Kept searches (Keep history), newest first; up to 3 show as chips while nothing is typed. */
+    recentQueries: List<String> = emptyList(),
+    /** A long-press on an app result (home adds Why this? to the app menu); other rows open Why this? here. */
+    onLongPressResult: (SearchResult) -> Unit = { r -> r.app?.let(onLongPressApp) },
 ) {
     val tokens = LocalTokens.current
-    BackHandler(enabled = backEnabled) { onClose() }
+    var why by remember { mutableStateOf<SearchResult?>(null) }
+    BackHandler(enabled = backEnabled && why == null) { onClose() }
     ResizeForKeyboard()
     LaunchedEffect(Unit) { if (initialText.isNotEmpty()) state.onQuery(initialText) }
-    val runSelected: () -> Unit = { state.results.getOrNull(state.selected)?.let { onRun(it, null) } }
+    val runSelected: () -> Unit = { state.results.getOrNull(state.selected)?.let { onRun(it, state.selected, null) } }
     Box(
         Modifier.fillMaxSize().testTag("command-bar")
             // Opaque: on a device home's tiles and labels read through any translucency and muddle the grid.
@@ -117,11 +126,20 @@ fun CommandBar(
                 if (state.showsAppsView) {
                     AppsView(
                         apps, hidden, env, grid,
-                        onLaunch = { entry, bounds -> onRun(appResult(entry), bounds) },
+                        onLaunch = { entry, bounds -> onRun(appResult(entry), -1, bounds) },
                         onLongPress = onLongPressApp,
                         onPullDown = onClose,
                         modifier = Modifier.fillMaxSize(),
                         header = {
+                            val searches = recentQueries.take(MAX_SEARCH_CHIPS)
+                            if (searches.isNotEmpty()) {
+                                item(key = "label-searches", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("SEARCHES") }
+                                item(key = "searches", span = { GridItemSpan(maxLineSpan) }) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        searches.forEachIndexed { i, q -> SearchChip(q, i) { state.onQuery(q) } }
+                                    }
+                                }
+                            }
                             val shown = recent.filter { it.key !in hidden }.take(grid.cols)
                             if (shown.isNotEmpty()) {
                                 item(key = "label-recent", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("RECENT") }
@@ -129,7 +147,7 @@ fun CommandBar(
                                     Row(Modifier.fillMaxWidth().testTag("command-recent")) {
                                         shown.forEach { entry ->
                                             Box(Modifier.weight(1f)) {
-                                                DrawerAppTile(entry, env, { e, b -> onRun(appResult(e), b) }, onLongPressApp)
+                                                DrawerAppTile(entry, env, { e, b -> onRun(appResult(e), -1, b) }, onLongPressApp)
                                             }
                                         }
                                         repeat(grid.cols - shown.size) { Box(Modifier.weight(1f)) }
@@ -144,8 +162,8 @@ fun CommandBar(
                         itemsIndexed(state.results, key = { _, r -> r.id }) { index, r ->
                             ResultRow(
                                 r, index, selected = index == state.selected,
-                                onRun = { onRun(r, null) },
-                                onLongPress = { r.app?.let(onLongPressApp) },
+                                onRun = { onRun(r, index, null) },
+                                onLongPress = { if (r.app != null) onLongPressResult(r) else why = r },
                             )
                         }
                     }
@@ -155,6 +173,23 @@ fun CommandBar(
             Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.accent))
             CommandInput(state, runSelected, onClose)
         }
+        why?.let { WhyThisSheet(it) { why = null } }
+    }
+}
+
+/** The empty bar shows at most this many kept searches. */
+private const val MAX_SEARCH_CHIPS = 3
+
+/** A kept search as a mono chip; a tap types it into the bar. */
+@Composable
+private fun SearchChip(text: String, index: Int, onClick: () -> Unit) {
+    val tokens = LocalTokens.current
+    Box(
+        Modifier.heightIn(min = MIN_TOUCH).background(tokens.accent.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick).testTag("recent-search-$index").padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = tokens.text, fontFamily = GhostdeckFonts.mono, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

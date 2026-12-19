@@ -98,7 +98,10 @@ import net.cybercoretech.ghostdeck.commandbar.CommandBar
 import net.cybercoretech.ghostdeck.commandbar.CommandBarDeps
 import net.cybercoretech.ghostdeck.commandbar.CommandBarState
 import net.cybercoretech.ghostdeck.model.OpenApp
+import net.cybercoretech.ghostdeck.commandbar.WhyThisSheet
+import net.cybercoretech.ghostdeck.model.AllowContactsSearch
 import net.cybercoretech.ghostdeck.model.OpenSettings
+import net.cybercoretech.ghostdeck.search.SearchResult
 import net.cybercoretech.ghostdeck.model.SettingsTarget
 import net.cybercoretech.ghostdeck.search.SearchContext
 import net.cybercoretech.ghostdeck.search.SearchEngine
@@ -149,7 +152,8 @@ private const val EDGE_HOLD_MS = 500L
 /** What the item menu is open on: a home item (looked up in the layout) or a Command Bar app (which is not in it). */
 private sealed interface MenuTarget {
     data class Home(val itemId: String) : MenuTarget
-    data class Drawer(val item: Item) : MenuTarget
+    /** An app from the Command Bar; [why] is set when it came from a result row, so the menu offers Why this?. */
+    data class Drawer(val item: Item, val why: SearchResult? = null) : MenuTarget
 }
 
 /**
@@ -200,6 +204,7 @@ fun HomeScreen(
         val scope = rememberCoroutineScope()
         var openFolderId by remember { mutableStateOf<String?>(null) }
         var menu by remember { mutableStateOf<MenuTarget?>(null) }
+        var whyResult by remember { mutableStateOf<SearchResult?>(null) }
         var renaming by remember { mutableStateOf<FolderItem?>(null) }
         var showPicker by remember { mutableStateOf(false) }
         var showWidgetPicker by remember { mutableStateOf(false) }
@@ -320,6 +325,7 @@ fun HomeScreen(
             homePresses.collect {
                 openFolderId = null
                 menu = null
+                whyResult = null
                 showPicker = false
                 showWidgetPicker = false
                 panelOpen = false
@@ -464,6 +470,7 @@ fun HomeScreen(
                     shown?.let { PageGrid(it, state.layout.grid, env, pageIndex = page, pageVisible = visible) }
                 }
                 if (pageCount > 1) PageDots(pagerState, pageCount, tokens)
+                if (state.prefs.dockSearchPill) DockSearchPill(onOpen = { openBar("") })
                 Dock(state.layout.dock, env)
             }
             if (barOpen) {
@@ -472,6 +479,9 @@ fun HomeScreen(
                     CommandBarState({ q -> withContext(Dispatchers.Default) { latestBarDeps.engine.search(q, latestBarDeps.context()) } }, barScope)
                 }
                 val recent = remember(barDeps, barApps) { barDeps.engine.recent(barDeps.context(), state.layout.grid.cols) }
+                val recentQueries = remember(barDeps) { barDeps.recentQueries() }
+                // What the bar searches changed under it (a contacts grant): the same text, searched again.
+                LaunchedEffect(barDeps) { barDeps.refreshes.collect { barState.onQuery(barState.query) } }
                 CommandBar(
                     state = barState,
                     apps = barApps,
@@ -479,20 +489,27 @@ fun HomeScreen(
                     recent = recent,
                     env = env,
                     grid = state.layout.grid,
-                    onRun = { result, bounds ->
+                    onRun = { result, index, bounds ->
                         val action = result.action
                         // A notice (a verb that comes later) explains itself and keeps the bar up.
                         if (action != null) {
-                            barOpen = false
-                            // Our own settings are a screen of this activity, not an intent.
-                            if (action is OpenSettings && action.target == SettingsTarget.GHOSTDECK) onOpenSettings()
-                            else barDeps.run(action, bounds)
+                            // Reported before the action runs, so a pick is never lost to a closing bar.
+                            if (index >= 0) barDeps.onPicked(barState.query, index, result)
+                            when {
+                                // Asks for the permission; the bar stays so the person sees their contacts appear.
+                                action == AllowContactsSearch -> barDeps.allowContacts()
+                                // Our own settings are a screen of this activity, not an intent.
+                                action is OpenSettings && action.target == SettingsTarget.GHOSTDECK -> { barOpen = false; onOpenSettings() }
+                                else -> { barOpen = false; barDeps.run(action, bounds) }
+                            }
                         }
                     },
                     onLongPressApp = { menu = MenuTarget.Drawer(AppItem(ItemIds.new(), it.key)) },
+                    onLongPressResult = { r -> r.app?.let { menu = MenuTarget.Drawer(AppItem(ItemIds.new(), it.key), why = r) } },
                     onClose = { barOpen = false },
-                    backEnabled = menu == null,
+                    backEnabled = menu == null && whyResult == null,
                     initialText = barInitial,
+                    recentQueries = recentQueries,
                 )
             }
             state.loadIssue?.let { LoadIssueBanner(it, onDismissIssue, Modifier.align(Alignment.TopCenter)) }
@@ -521,9 +538,11 @@ fun HomeScreen(
                         onRename = { renaming = item as? FolderItem; menu = null },
                         // A Command Bar app is not in the layout: the menu must not offer home-only actions.
                         inLayout = target is MenuTarget.Home,
+                        onWhyThis = (target as? MenuTarget.Drawer)?.why?.let { r -> { whyResult = r; menu = null } },
                     )
                 }
             }
+            whyResult?.let { WhyThisSheet(it) { whyResult = null } }
             renaming?.let { folder ->
                 RenameFolderDialog(
                     name = folder.name,
@@ -654,6 +673,7 @@ private fun ItemMenuHost(
     onStartEditing: () -> Unit,
     onRename: () -> Unit,
     inLayout: Boolean = true,
+    onWhyThis: (() -> Unit)? = null,
 ) {
     val layout = state.layout
     val ownerKey = when (item) {
@@ -711,6 +731,7 @@ private fun ItemMenuHost(
         onDismiss = onClose,
         onRename = onRename,
         inLayout = inLayout,
+        onWhyThis = onWhyThis,
     )
 }
 

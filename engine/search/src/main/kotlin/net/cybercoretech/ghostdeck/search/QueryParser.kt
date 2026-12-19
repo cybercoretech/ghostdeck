@@ -3,13 +3,18 @@ package net.cybercoretech.ghostdeck.search
 /** What the Command Bar's text means (design §5.4). Anything that isn't a verb is [FreeText]. */
 sealed interface ParsedQuery {
     data class FreeText(val text: String) : ParsedQuery
-    data class Timer(val seconds: Int, val text: String) : ParsedQuery
+    /** [label] is the "to …" of "remind me in 10m to call Bob", as typed. */
+    data class Timer(val seconds: Int, val text: String, val label: String? = null) : ParsedQuery
     data class Alarm(val hour: Int, val minute: Int, val text: String) : ParsedQuery
     data class Web(val text: String) : ParsedQuery
     /** "=" prefix forces the calculator. */
     data class Calc(val text: String) : ParsedQuery
     /** A verb that parses but arrives in a later milestone ("deck car" -> M4). */
     data class Reserved(val verb: String, val milestone: String) : ParsedQuery
+    /** "call <target>": a number, or a person's name as typed. */
+    data class Call(val target: String, val text: String) : ParsedQuery
+    /** "text <name> <body>": the engine splits the name from the body. */
+    data class Text(val rest: String, val text: String) : ParsedQuery
     /** "apps": the Recent + A-Z apps view. */
     data object AppsView : ParsedQuery
 }
@@ -17,7 +22,12 @@ sealed interface ParsedQuery {
 object QueryParser {
     private val RESERVED = mapOf("deck" to "M4", "pin" to "M4", "unpin" to "M4", "why" to "M4")
     /** Verbs offered as hints, with the trailing space for those that take arguments. */
-    private val HINTED = listOf("timer ", "alarm ", "apps")
+    private val HINTED = listOf("timer ", "alarm ", "apps", "call ", "text ", "remind me in ", "wake me at ")
+    private val CALL = Regex("""^call\s+(.+)$""", RegexOption.IGNORE_CASE)
+    private val TEXT = Regex("""^text\s+(.+)$""", RegexOption.IGNORE_CASE)
+    private val WAKE = Regex("""^wake me at\s+(.+)$""", RegexOption.IGNORE_CASE)
+    private val REMIND = Regex("""^remind me in\s+(.+?)(?:\s+to\s+(.+))?$""", RegexOption.IGNORE_CASE)
+    private val TIMER_FOR = Regex("""^timer for\s+(.+)$""", RegexOption.IGNORE_CASE)
     /** AlarmClock.EXTRA_LENGTH accepts 1..86400 seconds. */
     private const val MAX_TIMER_SECONDS = 86_400
     private val DURATION_PART = Regex("""(\d+)\s*([a-z]*)""")
@@ -32,11 +42,24 @@ object QueryParser {
         val verb = lower.substringBefore(' ')
         val rest = lower.substringAfter(' ', "").trim()
         RESERVED[verb]?.let { return ParsedQuery.Reserved(verb, it) }
+        phrase(text)?.let { return it }
         when (verb) {
             "timer" -> duration(rest)?.let { return ParsedQuery.Timer(it, text) }
             "alarm" -> time(rest)?.let { (h, m) -> return ParsedQuery.Alarm(h, m, text) }
         }
         return ParsedQuery.FreeText(text)
+    }
+
+    /** The M3b phrases (design §5.6): call, text, wake me at, remind me in, timer for. */
+    private fun phrase(text: String): ParsedQuery? {
+        CALL.matchEntire(text)?.let { return ParsedQuery.Call(it.groupValues[1].trim(), text) }
+        TEXT.matchEntire(text)?.let { return ParsedQuery.Text(it.groupValues[1].trim(), text) }
+        WAKE.matchEntire(text)?.let { m -> time(m.groupValues[1].trim().lowercase())?.let { (h, min) -> return ParsedQuery.Alarm(h, min, text) } }
+        REMIND.matchEntire(text)?.let { m ->
+            duration(m.groupValues[1].trim().lowercase())?.let { return ParsedQuery.Timer(it, text, m.groupValues[2].trim().ifEmpty { null }) }
+        }
+        TIMER_FOR.matchEntire(text)?.let { m -> duration(m.groupValues[1].trim().lowercase())?.let { return ParsedQuery.Timer(it, text) } }
+        return null
     }
 
     /** Seconds for "10m", "1h30m", "90s", "10 min" or a bare "10" (minutes); null when it isn't a duration. */

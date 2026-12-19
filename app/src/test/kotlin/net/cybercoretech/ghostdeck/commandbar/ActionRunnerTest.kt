@@ -92,4 +92,33 @@ class ActionRunnerTest {
         assertFalse(runner.run(WebSearch("x"), null))
         assertNull(shadowOf(app).nextStartedActivity)
     }
+
+    @Test fun dialOpensTheDialerWithTheNumber() {
+        val intent = Intent(Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", "+1 555 0101", null))
+        shadowOf(app.packageManager).addResolveInfoForIntent(
+            intent, ResolveInfo().apply { activityInfo = ActivityInfo().apply { packageName = "com.dialer"; name = "com.dialer.Main" } },
+        )
+        assertTrue(runner.run(net.cybercoretech.ghostdeck.model.Dial("+1 555 0101"), null))
+        val i = started()
+        assertEquals(Intent.ACTION_DIAL, i.action)
+        assertEquals("tel", i.data?.scheme)
+        assertEquals("+1 555 0101", i.data?.schemeSpecificPart)
+    }
+
+    @Test fun smsCarriesTheBody() {
+        val intent = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + android.net.Uri.encode("555 0101")))
+        shadowOf(app.packageManager).addResolveInfoForIntent(
+            intent, ResolveInfo().apply { activityInfo = ActivityInfo().apply { packageName = "com.sms"; name = "com.sms.Main" } },
+        )
+        assertTrue(runner.run(net.cybercoretech.ghostdeck.model.Sms("555 0101", "I'm late"), null))
+        val i = started()
+        assertEquals(Intent.ACTION_SENDTO, i.action)
+        assertEquals("smsto", i.data?.scheme)
+        assertEquals("I'm late", i.getStringExtra("sms_body"))
+    }
+
+    @Test fun allowContactsIsNotAnIntent() {
+        assertFalse(runner.run(net.cybercoretech.ghostdeck.model.AllowContactsSearch, null))
+        assertNull(shadowOf(app).nextStartedActivity)
+    }
 }

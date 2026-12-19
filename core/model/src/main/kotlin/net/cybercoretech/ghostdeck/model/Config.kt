@@ -46,6 +46,16 @@ data class Prefs(
     val iconStyleMigrated: Boolean = false,
     /** How notification badges are drawn; [BadgeStyle.OFF] draws none. */
     val badgeStyle: BadgeStyle = BadgeStyle.OFF,
+    /** Command Bar ranking learns from launches, picks and the time of day (design §5.9). Off: plain matching, nothing recorded. */
+    val searchLearning: Boolean = true,
+    /** Keeps recent searches (never call/text phrases) to show when the bar opens. */
+    val searchKeepHistory: Boolean = false,
+    /** Contact search; needs READ_CONTACTS, asked only when this is switched on. */
+    val searchContacts: Boolean = false,
+    /** Better suggestions from Usage Access (special access the user grants in Android's settings). */
+    val searchUsageAccess: Boolean = false,
+    /** A search pill above the dock that opens the Command Bar. */
+    val dockSearchPill: Boolean = false,
 )
 
 /** M1 had only a badges on/off flag: moves it to the [BadgeStyle.DOT] style it meant, once, and clears the flag. */

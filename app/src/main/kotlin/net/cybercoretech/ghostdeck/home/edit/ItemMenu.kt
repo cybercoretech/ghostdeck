@@ -97,6 +97,8 @@ fun ItemMenu(
      * the rows that apply are shown.
      */
     inLayout: Boolean = true,
+    /** A Command Bar result: a first "Why this?" row (design §5.8). */
+    onWhyThis: (() -> Unit)? = null,
 ) {
     val tokens = LocalTokens.current
     val alpha = rememberSheetAlpha()
@@ -123,6 +125,7 @@ fun ItemMenu(
                         title, Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() }.testTag("item-menu-title"),
                         color = tokens.text, fontFamily = GhostdeckFonts.display, fontWeight = FontWeight.SemiBold, fontSize = 18.sp,
                     )
+                    onWhyThis?.let { MenuRow("Why this?", "menu-why", it) }
                     if (item is AppItem && inLayout) shortcuts.take(MAX_SHORTCUTS).forEach { shortcut ->
                         ShortcutRow(shortcut, onLaunchShortcut, onShortcutDragStart, onShortcutDrag, onShortcutDragEnd)
                     }

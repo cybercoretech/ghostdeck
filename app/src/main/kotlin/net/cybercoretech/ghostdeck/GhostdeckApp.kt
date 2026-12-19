@@ -39,7 +39,16 @@ import net.cybercoretech.ghostdeck.commandbar.RecordingAppLauncher
 import net.cybercoretech.ghostdeck.commandbar.ShortcutIndex
 import net.cybercoretech.ghostdeck.commandbar.SignalsRecorder
 import net.cybercoretech.ghostdeck.data.SignalsStore
+import net.cybercoretech.ghostdeck.commandbar.AndroidContacts
+import net.cybercoretech.ghostdeck.commandbar.CapabilityProbe
+import net.cybercoretech.ghostdeck.commandbar.LexiconLoader
+import net.cybercoretech.ghostdeck.commandbar.UsageAccess
+import net.cybercoretech.ghostdeck.commandbar.UsageSync
+import net.cybercoretech.ghostdeck.model.Lexicon
+import net.cybercoretech.ghostdeck.search.CorrectionScorer
 import net.cybercoretech.ghostdeck.search.FrecencyScorer
+import net.cybercoretech.ghostdeck.search.TimeOfDayScorer
+import net.cybercoretech.ghostdeck.search.UsageAccessScorer
 import net.cybercoretech.ghostdeck.search.SearchEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -53,13 +62,26 @@ class AppContainer(app: Application) {
     val io = Executors.newSingleThreadExecutor { Thread(it, "ghostdeck-io") }.asCoroutineDispatcher()
     val store = ConfigStore(File(app.filesDir, "config"))
     private val appScope = CoroutineScope(SupervisorJob() + io)
-    /** The Command Bar's launch log (design §5.7): its own file, never in the config export. */
-    val signals = SignalsRecorder(SignalsStore(File(app.filesDir, "signals")), io, appScope)
+    /** `Prefs.searchLearning` / `searchKeepHistory` / `searchUsageAccess`, pushed in from the UI state (see MainActivity). */
+    @Volatile var searchLearning: Boolean = true
+    @Volatile var searchKeepHistory: Boolean = false
+    @Volatile var searchUsageAccess: Boolean = false
+    /** The Command Bar's signals (design §5.7): their own file, never in the config export. */
+    val signals = SignalsRecorder(
+        SignalsStore(File(app.filesDir, "signals")), io, appScope,
+        learning = { searchLearning }, keepHistory = { searchKeepHistory },
+    )
     /** Every launch through Ghostdeck is recorded for frecency before it reaches Android. */
     val launcher: AppLauncher = RecordingAppLauncher(AndroidAppLauncher(app)) { signals.record(it) }
     val shortcutIndex = ShortcutIndex(launcher)
     val actionRunner = ActionRunner(app, launcher)
-    val searchEngine = SearchEngine(listOf(FrecencyScorer()))
+    val searchEngine = SearchEngine(listOf(FrecencyScorer(), TimeOfDayScorer(), CorrectionScorer(), UsageAccessScorer()))
+    val contacts = AndroidContacts(app)
+    val capabilities = CapabilityProbe(app)
+    val usageAccess = UsageAccess(app)
+    val usageSync = UsageSync(usageAccess, signals, enabled = { searchUsageAccess })
+    /** The bundled synonym lexicon; read once, off the main thread (callers are on Default or io). */
+    val lexicon: Lexicon by lazy { LexiconLoader.load(app) }
     /** Selected icon pack and accent colour, pushed in from the UI state (see MainActivity). */
     @Volatile var iconPack: String? = null
     @Volatile var accentArgb: Int = 0xFFA78BFA.toInt()

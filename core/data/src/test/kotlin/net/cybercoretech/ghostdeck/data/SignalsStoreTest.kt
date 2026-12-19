@@ -3,7 +3,10 @@ package net.cybercoretech.ghostdeck.data
 import java.io.File
 import net.cybercoretech.ghostdeck.model.AppKey
 import net.cybercoretech.ghostdeck.model.SearchSignals
+import net.cybercoretech.ghostdeck.model.mergeUsage
+import net.cybercoretech.ghostdeck.model.recordCorrection
 import net.cybercoretech.ghostdeck.model.recordLaunch
+import net.cybercoretech.ghostdeck.model.recordQuery
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -47,5 +50,24 @@ class SignalsStoreTest {
         st.clear()
         assertFalse(st.file.exists())
         assertEquals(SearchSignals(), st.load())
+    }
+
+    @Test fun m3aSignalsFileKeepsItsLaunches() {
+        val st = store()
+        st.file.parentFile.mkdirs()
+        st.file.writeText("""{"schema":1,"apps":{"p/c/0":{"launches":[1,2]}}}""")
+        val s = st.load()
+        assertEquals(listOf(1L, 2L), s.apps.getValue("p/c/0").launches)
+        assertTrue(s.corrections.isEmpty() && s.queries.isEmpty() && s.usage.isEmpty())
+        assertTrue(st.file.parentFile.listFiles()!!.none { it.name.startsWith("search-signals.corrupt") })
+    }
+
+    @Test fun newFieldsRoundTrip() {
+        val s = SearchSignals()
+            .recordCorrection("s", "app:x", 3)
+            .recordQuery("maps")
+            .mergeUsage(mapOf("p" to listOf(4L)), 4L)
+        store().save(s)
+        assertEquals(s, store().load())
     }
 }

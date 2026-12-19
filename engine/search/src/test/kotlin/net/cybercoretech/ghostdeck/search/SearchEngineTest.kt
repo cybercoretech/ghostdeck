@@ -77,4 +77,27 @@ class SearchEngineTest {
         val many = (1..40).map { app("A app $it", pkg = "com.a$it") }
         assertEquals(MAX_RESULTS, engine(many).search("a", ctx).size)
     }
+
+    @Test fun weakSubsequenceMatchesDropWhenAStrongMatchExists() {
+        val messaging = app("Messaging", pkg = "a.b.one")
+        val sig = app("Signal", pkg = "a.b.two")
+        fun apps(e: SearchEngine) = e.search("sig", ctx.copy(webSearchAvailable = false)).filter { it.kind == ResultKind.APP }.map { it.title }
+        assertEquals(listOf("Signal"), apps(engine(listOf(sig, messaging))))
+        assertEquals(listOf("Messaging"), apps(engine(listOf(messaging))))
+    }
+
+    @Test fun typosDropWhenAStrongMatchExists() {
+        // "spotfiy" is a transposition of Spotify (TYPO) and a prefix of "Spotfiy Radio" (strong).
+        val e = engine(listOf(app("Spotify", pkg = "a.b.one"), app("Spotfiy Radio", pkg = "a.b.two")))
+        assertEquals(listOf("Spotfiy Radio"), e.search("spotfiy", ctx.copy(webSearchAvailable = false)).map { it.title })
+        assertEquals(listOf("Spotify"), engine(listOf(app("Spotify", pkg = "a.b.one"))).search("spotfiy", ctx.copy(webSearchAvailable = false)).map { it.title })
+    }
+
+    @Test fun learningOffIgnoresEveryScorer() {
+        val boost = ResultScorer { r, _ -> if (r.title == "Spotify") Reason("test", "", 10.0) else null }
+        val e = engine(listOf(signal, spotify), scorers = listOf(boost))
+        val off = e.search("s", ctx.copy(learning = false, webSearchAvailable = false)).filter { it.kind == ResultKind.APP }
+        assertEquals(listOf("Signal", "Spotify"), off.map { it.title })
+        assertTrue(off.all { r -> r.reasons.all { it.label == "match" } })
+    }
 }

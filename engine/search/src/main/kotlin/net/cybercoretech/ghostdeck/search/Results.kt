@@ -7,7 +7,7 @@ import net.cybercoretech.ghostdeck.model.SearchSignals
 /** The most rows one search returns (the WEB fallback row included). */
 const val MAX_RESULTS = 12
 
-enum class ResultKind { APP, SHORTCUT, CALC, UNIT, TIMER, ALARM, SETTING, WEB, NOTICE }
+enum class ResultKind { APP, SHORTCUT, CALC, UNIT, TIMER, ALARM, SETTING, WEB, NOTICE, CONTACT, CALL, SMS, PERMISSION }
 
 /** One line of a "Why this?" breakdown: what contributed, in words, and by how much. */
 data class Reason(val label: String, val detail: String, val factor: Double)
@@ -27,6 +27,12 @@ data class SearchResult(
 /** An app shortcut to index; it is kept only while an indexed app has the same package and user. */
 data class SearchShortcut(val packageName: String, val id: String, val label: String, val userSerial: Long)
 
+/** A phone number of a contact; [label] is how the phone book names it ("Mobile", "Work"). */
+data class ContactNumber(val number: String, val label: String)
+
+/** A contact to search, only ever held in memory (design §5.6, opt-in). */
+data class SearchContact(val id: Long, val name: String, val numbers: List<ContactNumber>)
+
 /** Everything a search needs besides the text. */
 data class SearchContext(
     val nowMillis: Long,
@@ -35,6 +41,12 @@ data class SearchContext(
     val learning: Boolean = true,
     /** False when nothing on the phone handles a web search: the WEB row is left out. */
     val webSearchAvailable: Boolean = true,
+    /** Contact search is on and READ_CONTACTS is granted: contact rows may show. */
+    val contactsAccess: Boolean = false,
+    /** The zone the time-of-day scorer reads hours in. */
+    val zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    /** The typed text; set by [SearchEngine.search] so scorers (corrections) can see it. */
+    val query: String = "",
 )
 
 /** A ranking factor (design §5.2). Returns null to stay neutral. */

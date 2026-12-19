@@ -23,6 +23,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -77,10 +79,16 @@ class CommandBarTest {
     )
 
     private val ran = mutableListOf<SearchResult>()
+    private val ranIndex = mutableListOf<Int>()
     private val longPressed = mutableListOf<AppEntry>()
     private var closes = 0
 
-    private fun bar(apps: List<AppEntry> = listOf(signal, sigma), recent: List<AppEntry> = emptyList(), fontScale: Float? = null) {
+    private fun bar(
+        apps: List<AppEntry> = listOf(signal, sigma),
+        recent: List<AppEntry> = emptyList(),
+        fontScale: Float? = null,
+        recentQueries: List<String> = emptyList(),
+    ) {
         val engine = SearchEngine().apply { index(apps, emptyList()) }
         val tileEnv = env(apps)
         rule.setContent {
@@ -90,9 +98,10 @@ class CommandBarTest {
                 val content: @Composable () -> Unit = {
                     CommandBar(
                         state, apps, emptySet(), recent, tileEnv, GridSize(),
-                        onRun = { r: SearchResult, _: Rect? -> ran += r },
+                        onRun = { r: SearchResult, i: Int, _: Rect? -> ran += r; ranIndex += i },
                         onLongPressApp = { longPressed += it },
                         onClose = { closes++ },
+                        recentQueries = recentQueries,
                     )
                 }
                 if (fontScale == null) content()
@@ -203,7 +212,7 @@ class CommandBarTest {
             GhostdeckTheme(ThemeRepository(ctx).load("ghostdeck")) {
                 val scope = rememberCoroutineScope()
                 val state = remember { CommandBarState({ q -> engine.search(q, SearchContext(0)) }, scope) }
-                if (shown) CommandBar(state, emptyList(), emptySet(), emptyList(), tileEnv, GridSize(), { _, _ -> }, {}, {})
+                if (shown) CommandBar(state, emptyList(), emptySet(), emptyList(), tileEnv, GridSize(), { _, _, _ -> }, {}, {})
             }
         }
         rule.waitForIdle()
@@ -211,5 +220,36 @@ class CommandBarTest {
         shown = false
         rule.waitForIdle()
         assertEquals(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN, mode())
+    }
+
+    @Test fun longPressingACalcRowShowsWhyThis() {
+        bar()
+        type("2*3")
+        rule.onNodeWithTag("command-result-0").performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("why-this").assertIsDisplayed()
+        rule.onNodeWithText("Command: calculator", substring = true).assertIsDisplayed()
+        assertTrue(longPressed.isEmpty())
+    }
+
+    @Test fun pickingTheSecondResultReportsItsIndex() {
+        bar()
+        type("sig")
+        key(Key.DirectionUp)
+        key(Key.Enter)
+        assertEquals(listOf(1), ranIndex)
+    }
+
+    @Test fun recentSearchesFillTheInput() {
+        bar(recentQueries = listOf("maps", "sig"))
+        rule.onNodeWithTag("recent-search-1").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("command-input").assertTextEquals("sig")
+        rule.onNodeWithTag("command-result-0").assertContentDescriptionEquals("Signal, app")
+    }
+
+    @Test fun noSearchChipsWithoutHistory() {
+        bar()
+        rule.onAllNodesWithTag("recent-search-0").assertCountEquals(0)
     }
 }

@@ -1,0 +1,366 @@
+{
+ "schema": 1,
+ "entries": [
+  {
+   "capability": "camera",
+   "words": [
+    "camera",
+    "photo",
+    "photograph",
+    "picture",
+    "pic",
+    "snap",
+    "snapshot",
+    "selfie",
+    "shoot",
+    "shot",
+    "lens",
+    "scan",
+    "scanner",
+    "qr",
+    "barcode",
+    "capture",
+    "portrait",
+    "photos",
+    "webcam"
+   ]
+  },
+  {
+   "capability": "video_capture",
+   "words": [
+    "record",
+    "recorder",
+    "video",
+    "camcorder",
+    "film",
+    "filming",
+    "clip",
+    "vlog",
+    "footage"
+   ]
+  },
+  {
+   "capability": "maps",
+   "words": [
+    "map",
+    "maps",
+    "navigation",
+    "navigate",
+    "directions",
+    "route",
+    "gps",
+    "location",
+    "where",
+    "nearby",
+    "traffic",
+    "satnav",
+    "compass",
+    "atlas",
+    "place",
+    "places",
+    "transit",
+    "bus",
+    "train"
+   ]
+  },
+  {
+   "capability": "browser",
+   "words": [
+    "browser",
+    "web",
+    "internet",
+    "website",
+    "site",
+    "surf",
+    "browse",
+    "url",
+    "page",
+    "online"
+   ]
+  },
+  {
+   "capability": "email",
+   "words": [
+    "email",
+    "mail",
+    "inbox",
+    "letter",
+    "compose",
+    "newsletter",
+    "emails",
+    "mailbox"
+   ]
+  },
+  {
+   "capability": "messaging",
+   "words": [
+    "message",
+    "messages",
+    "messaging",
+    "sms",
+    "mms",
+    "chat",
+    "texting",
+    "txt",
+    "conversation",
+    "dm",
+    "reply",
+    "groupchat"
+   ]
+  },
+  {
+   "capability": "phone",
+   "words": [
+    "phone",
+    "call",
+    "calls",
+    "dial",
+    "dialer",
+    "dialler",
+    "ring",
+    "telephone",
+    "voicemail",
+    "callback"
+   ]
+  },
+  {
+   "capability": "contacts",
+   "words": [
+    "contacts",
+    "contact",
+    "people",
+    "person",
+    "address",
+    "phonebook",
+    "friends",
+    "numbers"
+   ]
+  },
+  {
+   "capability": "calendar",
+   "words": [
+    "calendar",
+    "agenda",
+    "schedule",
+    "event",
+    "events",
+    "appointment",
+    "meeting",
+    "meetings",
+    "planner",
+    "date",
+    "diary",
+    "reminder"
+   ]
+  },
+  {
+   "capability": "clock",
+   "words": [
+    "clock",
+    "alarm",
+    "alarms",
+    "timer",
+    "stopwatch",
+    "wake",
+    "wakeup",
+    "countdown",
+    "bedtime",
+    "time"
+   ]
+  },
+  {
+   "capability": "calculator",
+   "words": [
+    "calculator",
+    "calc",
+    "math",
+    "maths",
+    "sum",
+    "sums",
+    "arithmetic",
+    "tip",
+    "add",
+    "multiply",
+    "divide"
+   ]
+  },
+  {
+   "capability": "gallery",
+   "words": [
+    "gallery",
+    "photos",
+    "pictures",
+    "pics",
+    "images",
+    "image",
+    "album",
+    "albums",
+    "memories",
+    "screenshots",
+    "wallpaper"
+   ]
+  },
+  {
+   "capability": "music",
+   "words": [
+    "music",
+    "song",
+    "songs",
+    "audio",
+    "player",
+    "playlist",
+    "playlists",
+    "album",
+    "radio",
+    "podcast",
+    "podcasts",
+    "tunes",
+    "mp3",
+    "listen",
+    "artist",
+    "band",
+    "soundtrack",
+    "tracks",
+    "mixes"
+   ]
+  },
+  {
+   "capability": "video",
+   "words": [
+    "video",
+    "videos",
+    "movie",
+    "movies",
+    "film",
+    "films",
+    "tv",
+    "series",
+    "show",
+    "shows",
+    "stream",
+    "streaming",
+    "watch",
+    "cinema",
+    "trailer",
+    "episodes",
+    "documentary"
+   ]
+  },
+  {
+   "capability": "pdf",
+   "words": [
+    "pdf",
+    "document",
+    "documents",
+    "reader",
+    "ebook",
+    "book",
+    "books",
+    "read",
+    "viewer",
+    "doc",
+    "paper"
+   ]
+  },
+  {
+   "capability": "store",
+   "words": [
+    "store",
+    "shop",
+    "market",
+    "app",
+    "apps",
+    "install",
+    "download",
+    "update",
+    "updates",
+    "applications",
+    "catalog"
+   ]
+  },
+  {
+   "capability": "settings",
+   "words": [
+    "settings",
+    "preferences",
+    "options",
+    "configure",
+    "configuration",
+    "setup",
+    "system",
+    "control",
+    "controls",
+    "tweak"
+   ]
+  },
+  {
+   "capability": "games",
+   "words": [
+    "game",
+    "games",
+    "gaming",
+    "play",
+    "puzzle",
+    "arcade",
+    "fun",
+    "chess",
+    "cards",
+    "solitaire",
+    "racing"
+   ]
+  },
+  {
+   "capability": "social",
+   "words": [
+    "social",
+    "feed",
+    "friends",
+    "followers",
+    "post",
+    "posts",
+    "share",
+    "network",
+    "community",
+    "forum",
+    "timeline",
+    "profile"
+   ]
+  },
+  {
+   "capability": "news",
+   "words": [
+    "news",
+    "headlines",
+    "articles",
+    "article",
+    "newspaper",
+    "magazine",
+    "press",
+    "rss",
+    "feeds",
+    "weather"
+   ]
+  },
+  {
+   "capability": "productivity",
+   "words": [
+    "productivity",
+    "notes",
+    "note",
+    "todo",
+    "tasks",
+    "task",
+    "list",
+    "lists",
+    "office",
+    "spreadsheet",
+    "docs",
+    "writing",
+    "write",
+    "memo",
+    "work",
+    "files"
+   ]
+  }
+ ]
+}
