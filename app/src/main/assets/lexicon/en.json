@@ -84,11 +84,11 @@
     "email",
     "mail",
     "inbox",
-    "gmail",
-    "outlook",
     "letter",
     "compose",
-    "newsletter"
+    "newsletter",
+    "emails",
+    "mailbox"
    ]
   },
   {
@@ -102,12 +102,10 @@
     "chat",
     "texting",
     "txt",
-    "imessage",
     "conversation",
     "dm",
-    "whatsapp",
-    "telegram",
-    "signal"
+    "reply",
+    "groupchat"
    ]
   },
   {
@@ -221,8 +219,9 @@
     "listen",
     "artist",
     "band",
-    "spotify",
-    "soundtrack"
+    "soundtrack",
+    "tracks",
+    "mixes"
    ]
   },
   {
@@ -241,9 +240,10 @@
     "stream",
     "streaming",
     "watch",
-    "youtube",
     "cinema",
-    "trailer"
+    "trailer",
+    "episodes",
+    "documentary"
    ]
   },
   {
@@ -274,8 +274,8 @@
     "download",
     "update",
     "updates",
-    "playstore",
-    "fdroid"
+    "applications",
+    "catalog"
    ]
   },
   {

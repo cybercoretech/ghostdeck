@@ -41,6 +41,8 @@ fun WhyThisSheet(result: SearchResult, onDismiss: () -> Unit) {
         GlassSurface(
             Modifier.padding(24.dp).fillMaxWidth().testTag("why-this")
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+            // Opaque: it is text over the bar's result rows (no wallpaper behind), so nothing may read through.
+            alpha = 1f,
         ) {
             Column(Modifier.padding(16.dp)) {
                 Text(
