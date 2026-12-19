@@ -155,8 +155,7 @@ private fun List<DrawerRow>.indexOfSection(letter: String): Int =
  * The A-Z apps view (from the PR #4 drawer): a grid of [apps] (minus [hidden]) with letter headers, a right-edge
  * letter strip that jumps to a section, badges and profile marks. Tiles launch through [onLaunch] and long-press
  * through [onLongPress]; a pull down past the top of the grid calls [onPullDown]. [header] items are drawn
- * full-width above the letters (the bar's Recent row). [query] filters without headers (the drawer's search;
- * removed with the drawer).
+ * full-width above the letters (the bar's Recent row).
  */
 @Composable
 fun AppsView(
@@ -170,11 +169,10 @@ fun AppsView(
     onPullDown: () -> Unit,
     modifier: Modifier = Modifier,
     header: LazyGridScope.() -> Unit = {},
-    query: String = "",
 ) {
     val tokens = LocalTokens.current
     val shown = remember(apps, hidden) { apps.filter { it.key !in hidden } }
-    val rows = remember(shown, query) { drawerRows(shown, query) }
+    val rows = remember(shown) { drawerRows(shown, "") }
     val gridState = rememberLazyGridState()
     // A downward drag past the top of the grid pulls down (the drawer and the bar close on it).
     val closeThreshold = with(LocalDensity.current) { SWIPE_CLOSE.toPx() }
