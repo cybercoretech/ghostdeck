@@ -59,6 +59,13 @@ class SignalsRecorderTest {
         assertEquals(2, r.signals.value.corrections.size)
     }
 
+    /** "Searches for people are never kept" (Settings): free text that ran a person's row is not kept either. */
+    @Test fun searchesThatRanAPersonAreNeverKept() {
+        val r = recorder(keepHistory = true)
+        listOf(ResultKind.CONTACT, ResultKind.CALL, ResultKind.SMS).forEach { r.recordPick("mom", 0, row(it, id = "contact:1:0")) }
+        assertTrue(r.signals.value.queries.isEmpty())
+    }
+
     @Test fun queriesAreKeptOnlyWithKeepHistory() {
         val off = recorder()
         off.recordPick("maps", 0, row(ResultKind.APP))

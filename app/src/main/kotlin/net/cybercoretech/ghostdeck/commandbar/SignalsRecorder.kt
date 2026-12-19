@@ -22,6 +22,8 @@ import net.cybercoretech.ghostdeck.search.normalize
 
 /** Row kinds whose picks may become corrections: their ids never hold contact data. */
 private val CORRECTABLE = setOf(ResultKind.APP, ResultKind.SHORTCUT, ResultKind.SETTING)
+/** Rows about people (and the row asking to search them): their queries are never kept. */
+private val PERSON_KINDS = setOf(ResultKind.CONTACT, ResultKind.CALL, ResultKind.SMS, ResultKind.PERMISSION)
 
 /**
  * The live learned signals (design §5.7): loaded once on [io], changed in memory and saved on [io] (one thread, so
@@ -74,7 +76,8 @@ class SignalsRecorder(
         if (!learning()) return
         val now = clock()
         val correct = index > 0 && result.kind in CORRECTABLE
-        val keep = keepHistory()
+        // "Searches for people are never kept" (Settings): a query that ran a person's row stays off disk.
+        val keep = keepHistory() && result.kind !in PERSON_KINDS
         if (!correct && !keep) return
         val q = normalize(query)
         mutate { s ->
