@@ -330,4 +330,31 @@ class HomeCommandBarTest {
         openBar()
         rule.onNodeWithTag("apps-toggle-groups").assertIsSelected()
     }
+
+    @Test fun typingClosesWhyThisForAnApp() {
+        // On the tablet the sheet stayed up, about the old result, while a new query was typed.
+        show(commandBar = deps())
+        openBar()
+        type("sig")
+        rule.onNodeWithTag("command-result-0").performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("menu-why").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("why-this").assertIsDisplayed()
+        rule.onNodeWithTag("command-input").performTextInput("n")
+        rule.waitForIdle()
+        rule.onAllNodesWithTag("why-this").assertCountEquals(0)
+    }
+
+    @Test fun typingClosesWhyThisForASetting() {
+        show(commandBar = deps())
+        openBar()
+        type("bluetooth")
+        rule.onNodeWithTag("command-result-0").performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("why-this").assertIsDisplayed()
+        rule.onNodeWithTag("command-input").performTextInput(" x")
+        rule.waitForIdle()
+        rule.onAllNodesWithTag("why-this").assertCountEquals(0)
+    }
 }

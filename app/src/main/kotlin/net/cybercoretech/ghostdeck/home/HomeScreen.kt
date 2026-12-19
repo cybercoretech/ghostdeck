@@ -532,6 +532,8 @@ fun HomeScreen(
                 val recentQueries = remember(barDeps) { barDeps.recentQueries() }
                 // What the bar searches changed under it (a contacts grant): the same text, searched again.
                 LaunchedEffect(barDeps) { barDeps.refreshes.collect { barState.onQuery(barState.query) } }
+                // Why this? is about one result: a new query closes it.
+                LaunchedEffect(barState.query) { whyResult = null }
                 CommandBar(
                     state = barState,
                     apps = barApps,

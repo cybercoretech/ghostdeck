@@ -127,6 +127,8 @@ fun CommandBar(
 ) {
     val tokens = LocalTokens.current
     var why by remember { mutableStateOf<SearchResult?>(null) }
+    // Why this? is about one result: a new query closes it.
+    LaunchedEffect(state.query) { why = null }
     var groupsMode by groupsModeState
     BackHandler(enabled = backEnabled && why == null) { onClose() }
     ResizeForKeyboard()
