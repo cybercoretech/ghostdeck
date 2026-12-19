@@ -3,6 +3,7 @@ package net.cybercoretech.ghostdeck.commandbar
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import androidx.core.net.toUri
 import android.provider.AlarmClock
 import android.provider.MediaStore
@@ -63,7 +64,8 @@ class CapabilityProbe(private val context: Context) {
         val pm = context.packageManager
         val byPackage = HashMap<String, MutableSet<String>>()
         for ((cap, intent) in PROBES) {
-            val found = runCatching { pm.queryIntentActivities(intent, 0) }.getOrDefault(emptyList())
+            // MATCH_ALL: with a default browser set, Android otherwise answers a web query with that browser alone.
+            val found = runCatching { pm.queryIntentActivities(intent, PackageManager.MATCH_ALL) }.getOrDefault(emptyList())
             found.mapNotNull { it.activityInfo?.packageName }.forEach { byPackage.getOrPut(it) { mutableSetOf() } += cap }
         }
         apps.map { it.key.packageName }.distinct().forEach { pkg ->

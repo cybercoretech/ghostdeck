@@ -247,6 +247,8 @@ fun HomeScreen(
         var rootWidth by remember { mutableIntStateOf(0) }
         var panelOpen by remember { mutableStateOf(false) }
         var barOpen by rememberSaveable { mutableStateOf(false) }
+        // A-Z or GROUPS: kept here, not in the bar, so closing the bar does not reset it.
+        val barGroupsMode = rememberSaveable { mutableStateOf(false) }
         var barInitial by remember { mutableStateOf("") }
         val barApps = remember(state.apps, state.unavailableUsers) { CatalogState(state.apps, state.unavailableUsers).visibleApps() }
         val hiddenApps = state.layout.hidden
@@ -530,6 +532,8 @@ fun HomeScreen(
                 val recentQueries = remember(barDeps) { barDeps.recentQueries() }
                 // What the bar searches changed under it (a contacts grant): the same text, searched again.
                 LaunchedEffect(barDeps) { barDeps.refreshes.collect { barState.onQuery(barState.query) } }
+                // Why this? is about one result: a new query closes it.
+                LaunchedEffect(barState.query) { whyResult = null }
                 CommandBar(
                     state = barState,
                     apps = barApps,
@@ -560,6 +564,7 @@ fun HomeScreen(
                     recentQueries = recentQueries,
                     groups = barGroups,
                     textures = state.prefs.textures,
+                    groupsModeState = barGroupsMode,
                     usageAccessOn = remember(barDeps) { barDeps.usageAccessOn() },
                     groupCallbacks = GroupCallbacks(
                         onAppLongPress = { e, g -> menu = MenuTarget.Drawer(AppItem(ItemIds.new(), e.key), group = g) },
@@ -601,6 +606,7 @@ fun HomeScreen(
                         onWhyThis = (target as? MenuTarget.Drawer)?.why?.let { r -> { whyResult = r; menu = null } },
                         group = (target as? MenuTarget.Drawer)?.group,
                         opaque = barOpen,
+                        smartFolderName = (item as? SmartFolderItem)?.let { homeGroups[it.groupId]?.name ?: GROUP_REMOVED },
                         onMoveToGroup = { key, g -> groupPicker = key to g; menu = null },
                         onRemoveFromGroup = { key, g -> onGroupsChange { it.exclude(g.id, key) }; menu = null },
                     )
@@ -799,6 +805,8 @@ private fun ItemMenuHost(
     onMoveToGroup: (AppKey, AppGroup) -> Unit = { _, _ -> },
     onRemoveFromGroup: (AppKey, AppGroup) -> Unit = { _, _ -> },
     opaque: Boolean = false,
+    /** A Smart Folder's menu title: its group's name, or "Group removed". */
+    smartFolderName: String? = null,
 ) {
     val layout = state.layout
     val ownerKey = when (item) {
@@ -811,7 +819,7 @@ private fun ItemMenuHost(
         is AppItem -> item.customLabel ?: state.apps[item.app]?.label ?: item.app.packageName.substringAfterLast('.')
         is ShortcutItem -> item.label
         is FolderItem -> item.name
-        is SmartFolderItem -> "Smart folder" // M3c Task 8
+        is SmartFolderItem -> smartFolderName ?: GROUP_REMOVED
         is AppWidgetItem, is TileItem, is StackItem -> widgetTitle(item, state.apps)
     }
     val shortcuts by produceState(emptyList<AppShortcut>(), item.id) {

@@ -9,6 +9,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -315,5 +316,45 @@ class HomeCommandBarTest {
         rule.runOnUiThread { groups.value = emptyList() }
         rule.waitForIdle()
         rule.onNodeWithTag("group-header-social").assertDoesNotExist()
+    }
+
+    @Test fun groupsModeStaysWhenTheBarReopens() {
+        // On the tablet GROUPS reset to A-Z every time the bar opened.
+        show(commandBar = deps())
+        openBar()
+        rule.onNodeWithTag("apps-toggle-groups").performClick()
+        rule.waitForIdle()
+        rule.runOnUiThread { homePresses.tryEmit(Unit) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("command-bar").assertDoesNotExist()
+        openBar()
+        rule.onNodeWithTag("apps-toggle-groups").assertIsSelected()
+    }
+
+    @Test fun typingClosesWhyThisForAnApp() {
+        // On the tablet the sheet stayed up, about the old result, while a new query was typed.
+        show(commandBar = deps())
+        openBar()
+        type("sig")
+        rule.onNodeWithTag("command-result-0").performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("menu-why").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("why-this").assertIsDisplayed()
+        rule.onNodeWithTag("command-input").performTextInput("n")
+        rule.waitForIdle()
+        rule.onAllNodesWithTag("why-this").assertCountEquals(0)
+    }
+
+    @Test fun typingClosesWhyThisForASetting() {
+        show(commandBar = deps())
+        openBar()
+        type("bluetooth")
+        rule.onNodeWithTag("command-result-0").performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("why-this").assertIsDisplayed()
+        rule.onNodeWithTag("command-input").performTextInput(" x")
+        rule.waitForIdle()
+        rule.onAllNodesWithTag("why-this").assertCountEquals(0)
     }
 }

@@ -139,6 +139,21 @@ class SmartFolderTest {
         rule.onNodeWithTag("smart-folder-app-org.signal-0").assertExists()
     }
 
+    @Test fun longPressMenuIsTitledWithTheGroupName() {
+        // On the tablet the menu said "Smart folder" whatever the group.
+        show()
+        rule.onNodeWithTag("item-sf").performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("item-menu-title", useUnmergedTree = true).assertTextContains("Social")
+    }
+
+    @Test fun longPressMenuOfARemovedGroupSaysSo() {
+        show(groupId = "gone")
+        rule.onNodeWithTag("item-sf").performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("item-menu-title", useUnmergedTree = true).assertTextContains("Group removed")
+    }
+
     @Test fun deletedGroupFolderSaysSoAndCanBeRemoved() {
         show(groupId = "gone")
         rule.onNodeWithTag("item-sf").assertTextContains("Group removed")

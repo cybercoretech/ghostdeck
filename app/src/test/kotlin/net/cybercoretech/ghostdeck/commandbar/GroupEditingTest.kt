@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -191,6 +193,16 @@ class GroupEditingTest {
         rule.onNodeWithTag("group-header-$id").assertTextContains("MINE · auto")
         scrollTo("group-$id-app-org.chess-0")
         rule.onNodeWithTag("group-$id-app-org.chess-0").assertExists()
+    }
+
+    @Test fun anUntouchedRuleShowsNoError() {
+        // On the tablet a fresh editor said "empty rule" in red before anything was typed.
+        show()
+        scrollTo("group-new")
+        tap("group-new")
+        rule.onAllNodesWithText("empty rule", substring = true).assertCountEquals(0)
+        rule.onNodeWithTag("group-editor-name").performTextInput("Mine")
+        rule.onNodeWithTag("group-editor-save").assertIsNotEnabled()
     }
 
     @Test fun aBrokenRuleShowsItsErrorAndAnEmptyGroup() {

@@ -205,6 +205,11 @@ class HomeViewModel(
                 else -> null
             }
         }
+        // Uninstalled: a later install of it is new again. (An update never removes, it upserts.)
+        is CatalogEvent.PackageRemoved -> {
+            seenPackages[event.userSerial]?.remove(event.packageName)
+            null
+        }
         else -> null
     }
 
