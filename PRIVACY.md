@@ -21,6 +21,7 @@ Ghostdeck is a home screen, not a data business. This file is the public form of
 | **Reproducible builds** | F-Droid verifies that the published APK matches the source |
 | **`allowBackup` policy** | Android auto-backup to Google Drive is **off** (`android:allowBackup="false"`, plus data-extraction rules that exclude everything). Backups happen only through the user's own export |
 | **Wallpaper** | `SET_WALLPAPER` is a normal permission (granted at install, no prompt) used only when the owner picks an image in Settings; the picked file is read from the system picker and never leaves the device |
+| **Timers and alarms** | `SET_ALARM` is a normal permission (granted at install, no prompt) that lets the Command Bar hand a timer or alarm to your clock app. Ghostdeck can't read or change your existing alarms |
 | **Data at rest** | App-private storage. The learned-signals DB can be encrypted (SQLCipher) *(Claude's call: plaintext in the MVP because app sandboxing already protects it; encryption as a setting in v0.2)* |
 | **Plugins** | The plugin list shows each plugin's own permissions (including whether it has INTERNET), so users can see where network access lives |
 | **AI (rev 4)** | Handoff (Layer 0) needs no network. Link is the only Ghostdeck component with INTERNET, and it's a separate opt-in APK. Consent chips before every send, a local send log in the Privacy Ledger, keys in the Keystore and never in exports (§8.7) |

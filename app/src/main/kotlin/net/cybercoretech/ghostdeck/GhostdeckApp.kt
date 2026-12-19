@@ -34,6 +34,15 @@ import net.cybercoretech.ghostdeck.widgets.host.GhostdeckWidgetHost
 import net.cybercoretech.ghostdeck.widgets.host.WidgetBindFlow
 import net.cybercoretech.ghostdeck.platform.AndroidAppCatalog
 import net.cybercoretech.ghostdeck.platform.AndroidAppLauncher
+import net.cybercoretech.ghostdeck.commandbar.ActionRunner
+import net.cybercoretech.ghostdeck.commandbar.RecordingAppLauncher
+import net.cybercoretech.ghostdeck.commandbar.ShortcutIndex
+import net.cybercoretech.ghostdeck.commandbar.SignalsRecorder
+import net.cybercoretech.ghostdeck.data.SignalsStore
+import net.cybercoretech.ghostdeck.search.FrecencyScorer
+import net.cybercoretech.ghostdeck.search.SearchEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import net.cybercoretech.ghostdeck.platform.AndroidDefaultApps
 import net.cybercoretech.ghostdeck.platform.AppLauncher
 import net.cybercoretech.ghostdeck.platform.DefaultAppsResolver
@@ -43,7 +52,14 @@ import net.cybercoretech.ghostdeck.ui.theme.ThemeRepository
 class AppContainer(app: Application) {
     val io = Executors.newSingleThreadExecutor { Thread(it, "ghostdeck-io") }.asCoroutineDispatcher()
     val store = ConfigStore(File(app.filesDir, "config"))
-    val launcher: AppLauncher = AndroidAppLauncher(app)
+    private val appScope = CoroutineScope(SupervisorJob() + io)
+    /** The Command Bar's launch log (design §5.7): its own file, never in the config export. */
+    val signals = SignalsRecorder(SignalsStore(File(app.filesDir, "signals")), io, appScope)
+    /** Every launch through Ghostdeck is recorded for frecency before it reaches Android. */
+    val launcher: AppLauncher = RecordingAppLauncher(AndroidAppLauncher(app)) { signals.record(it) }
+    val shortcutIndex = ShortcutIndex(launcher)
+    val actionRunner = ActionRunner(app, launcher)
+    val searchEngine = SearchEngine(listOf(FrecencyScorer()))
     /** Selected icon pack and accent colour, pushed in from the UI state (see MainActivity). */
     @Volatile var iconPack: String? = null
     @Volatile var accentArgb: Int = 0xFFA78BFA.toInt()
