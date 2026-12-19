@@ -121,4 +121,43 @@ class ActionRunnerTest {
         assertFalse(runner.run(net.cybercoretech.ghostdeck.model.AllowContactsSearch, null))
         assertNull(shadowOf(app).nextStartedActivity)
     }
+
+    private fun handlesText(action: String, pkg: String) {
+        shadowOf(app.packageManager).addResolveInfoForIntent(
+            Intent(action).setType("text/plain").setPackage(pkg),
+            ResolveInfo().apply { activityInfo = ActivityInfo().apply { packageName = pkg; name = "$pkg.Share" } },
+        )
+    }
+
+    @Test fun handoffUsesProcessTextWhenSupported() {
+        handlesText(Intent.ACTION_PROCESS_TEXT, "com.anthropic.claude")
+        assertTrue(runner.run(net.cybercoretech.ghostdeck.model.Handoff("com.anthropic.claude", "hi", processText = true), null))
+        val i = started()
+        assertEquals(Intent.ACTION_PROCESS_TEXT, i.action)
+        assertEquals("com.anthropic.claude", i.`package`)
+        assertEquals("hi", i.getStringExtra(Intent.EXTRA_PROCESS_TEXT))
+        assertTrue(i.getBooleanExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, false))
+        assertTrue(i.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+    }
+
+    @Test fun handoffFallsBackToSend() {
+        handlesText(Intent.ACTION_SEND, "com.openai.chatgpt")
+        assertTrue(runner.run(net.cybercoretech.ghostdeck.model.Handoff("com.openai.chatgpt", "hi", processText = false), null))
+        val i = started()
+        assertEquals(Intent.ACTION_SEND, i.action)
+        assertEquals("text/plain", i.type)
+        assertEquals("com.openai.chatgpt", i.`package`)
+        assertEquals("hi", i.getStringExtra(Intent.EXTRA_TEXT))
+    }
+
+    @Test fun handoffIntentCarriesTheWholeText() {
+        handlesText(Intent.ACTION_SEND, "com.openai.chatgpt")
+        val text = "x".repeat(5_000) + "\nlast line"
+        assertTrue(runner.run(net.cybercoretech.ghostdeck.model.Handoff("com.openai.chatgpt", text, processText = false), null))
+        assertEquals(text, started().getStringExtra(Intent.EXTRA_TEXT))
+    }
+
+    @Test fun missingHandoffTargetReturnsFalse() {
+        assertFalse(runner.run(net.cybercoretech.ghostdeck.model.Handoff("gone.app", "hi", processText = false), null))
+    }
 }

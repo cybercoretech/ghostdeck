@@ -35,4 +35,20 @@ class LauncherVisibilityTest {
         }
         assertTrue("the manifest must declare visibility of MAIN/LAUNCHER apps", declaresLauncherQuery)
     }
+
+    /** AI Handoff (design §5.11): without these, Android 11+ hides every share target from the probe. */
+    @Test fun shareTextTargetsAreVisible() {
+        val manifest = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder()
+            .parse(File("src/main/AndroidManifest.xml"))
+        val intents = (manifest.getElementsByTagName("queries").item(0) as Element).getElementsByTagName("intent")
+        fun declares(action: String) = (0 until intents.length).any { i ->
+            val intent = intents.item(i) as Element
+            val actions = intent.getElementsByTagName("action")
+            val data = intent.getElementsByTagName("data")
+            (0 until actions.length).any { (actions.item(it) as Element).getAttributeNS(androidNs, "name") == action } &&
+                (0 until data.length).any { (data.item(it) as Element).getAttributeNS(androidNs, "mimeType") == "text/plain" }
+        }
+        assertTrue("SEND text/plain", declares("android.intent.action.SEND"))
+        assertTrue("PROCESS_TEXT text/plain", declares("android.intent.action.PROCESS_TEXT"))
+    }
 }

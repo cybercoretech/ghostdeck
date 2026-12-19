@@ -41,6 +41,7 @@ import net.cybercoretech.ghostdeck.commandbar.SignalsRecorder
 import net.cybercoretech.ghostdeck.data.SignalsStore
 import net.cybercoretech.ghostdeck.commandbar.AndroidContacts
 import net.cybercoretech.ghostdeck.commandbar.CapabilityProbe
+import net.cybercoretech.ghostdeck.commandbar.HandoffProbe
 import net.cybercoretech.ghostdeck.commandbar.LexiconLoader
 import net.cybercoretech.ghostdeck.commandbar.UsageAccess
 import net.cybercoretech.ghostdeck.commandbar.UsageSync
@@ -78,6 +79,8 @@ class AppContainer(app: Application) {
     val searchEngine = SearchEngine(listOf(FrecencyScorer(), TimeOfDayScorer(), CorrectionScorer(), UsageAccessScorer()))
     val contacts = AndroidContacts(app)
     val capabilities = CapabilityProbe(app)
+    /** Apps that take shared text, for AI Handoff; forgotten on every package change (see the catalog below). */
+    val handoffProbe = HandoffProbe(app)
     val usageAccess = UsageAccess(app)
     val usageSync = UsageSync(usageAccess, signals, enabled = { searchUsageAccess })
     /** The bundled synonym lexicon; read once, off the main thread (callers are on Default or io). */
@@ -140,6 +143,7 @@ class AppContainer(app: Application) {
         },
         icons,
         purposes,
+        onPackageChange = handoffProbe::forget,
     )
     val defaults: DefaultAppsResolver = AndroidDefaultApps(app)
 }
@@ -152,10 +156,13 @@ private class IconInvalidatingCatalog(
     private val inner: AppCatalog,
     private val icons: IconProvider,
     private val purposes: AndroidAppPurposes,
+    private val onPackageChange: (String) -> Unit = {},
 ) : AppCatalog by inner {
     override val events: Flow<CatalogEvent> = inner.events.onEach { e ->
         // An updated package may have changed category, so its purpose (and Spectral tint) is read again.
         if (e is CatalogEvent.PackageUpserted) purposes.forget(e.packageName)
+        if (e is CatalogEvent.PackageUpserted) onPackageChange(e.packageName)
+        if (e is CatalogEvent.PackageRemoved) onPackageChange(e.packageName)
         icons.invalidateFor(e)
     }
 }

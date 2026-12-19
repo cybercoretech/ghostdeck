@@ -403,6 +403,7 @@ class MainActivity : ComponentActivity() {
                     container.searchEngine.index(
                         searchable, container.shortcutIndex.shortcuts(searchable, force = true),
                         container.lexicon, container.capabilities.capabilities(searchable),
+                        handoffTargets = container.handoffProbe.targets(searchable),
                     )
                 }
             }
@@ -434,6 +435,7 @@ class MainActivity : ComponentActivity() {
                             val apps = latestSearchable
                             container.searchEngine.index(
                                 apps, container.shortcutIndex.shortcuts(apps), container.lexicon, container.capabilities.capabilities(apps),
+                                handoffTargets = container.handoffProbe.targets(apps),
                             )
                             // Cached for 5 minutes inside AndroidContacts, so opening the bar often costs nothing.
                             if (latestPrefs.searchContacts && container.contacts.granted()) {
