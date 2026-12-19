@@ -99,15 +99,25 @@ fun ItemMenu(
     inLayout: Boolean = true,
     /** A Command Bar result: a first "Why this?" row (design §5.8). */
     onWhyThis: (() -> Unit)? = null,
+    /** In the GROUPS view: "In Social (auto)", shown first and not tappable (design §5.10). */
+    groupLine: String? = null,
+    onMoveToGroup: (() -> Unit)? = null,
+    /** Null in usage groups: they describe use, so there is nothing to remove the app from. */
+    onRemoveFromGroup: (() -> Unit)? = null,
+    /** True over the Command Bar: the menu is drawn fully opaque. */
+    opaque: Boolean = false,
 ) {
     val tokens = LocalTokens.current
-    val alpha = rememberSheetAlpha()
+    // Over the Command Bar's result rows (no wallpaper behind) nothing may read through, like Why this?.
+    val sheetAlpha = rememberSheetAlpha()
+    val alpha = if (opaque) 1f else sheetAlpha
     var picking by remember { mutableStateOf(startInSwipePicker) }
     Box(
         Modifier.fillMaxSize().alpha(if (dragging) 0f else 1f).background(Color.Black.copy(alpha = 0.35f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
         contentAlignment = Alignment.Center,
     ) {
+        if (opaque) Box(Modifier.testTag("menu-opaque"))
         GlassSurface(
             Modifier.padding(24.dp).fillMaxWidth().testTag("item-menu")
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
@@ -125,7 +135,15 @@ fun ItemMenu(
                         title, Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() }.testTag("item-menu-title"),
                         color = tokens.text, fontFamily = GhostdeckFonts.display, fontWeight = FontWeight.SemiBold, fontSize = 18.sp,
                     )
+                    groupLine?.let {
+                        Text(
+                            it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("menu-group-line").semantics(mergeDescendants = true) {},
+                            color = tokens.muted, fontFamily = GhostdeckFonts.mono, fontSize = 12.sp,
+                        )
+                    }
                     onWhyThis?.let { MenuRow("Why this?", "menu-why", it) }
+                    onMoveToGroup?.let { MenuRow("Move to group…", "menu-move-group", it) }
+                    onRemoveFromGroup?.let { MenuRow("Remove from group", "menu-remove-group", it) }
                     if (item is AppItem && inLayout) shortcuts.take(MAX_SHORTCUTS).forEach { shortcut ->
                         ShortcutRow(shortcut, onLaunchShortcut, onShortcutDragStart, onShortcutDrag, onShortcutDragEnd)
                     }

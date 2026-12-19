@@ -51,17 +51,16 @@ internal fun SearchSection(
             else -> onRequestContacts()
         }
     }
-    val usageSubtitle = if (prefs.searchUsageAccess && !usageAccessGranted) "Not allowed yet: tap to open Usage Access."
+    val notAllowed = prefs.searchUsageAccess && !usageAccessGranted
+    val usageSubtitle = if (notAllowed) "Not allowed yet. Use Open Usage Access below, or switch this off."
     else "Lets Ghostdeck see which days you used each app, including apps opened outside Ghostdeck. Read on the phone only, at most every 15 minutes."
+    // The switch always switches; the way back to the system screen is its own button, so a user who
+    // decides not to allow it can still turn this off.
     ToggleRow("Better suggestions (Usage Access)", usageSubtitle, prefs.searchUsageAccess, "setting-search-usage") { on ->
-        if (on && prefs.searchUsageAccess && !usageAccessGranted) {
-            // Already on but not granted: the tap is the way back to the system screen.
-            onOpenUsageAccess()
-            return@ToggleRow
-        }
         onPrefs { it.copy(searchUsageAccess = on) }
         if (on && !usageAccessGranted) onOpenUsageAccess()
     }
+    if (notAllowed) GhostButton("Open Usage Access", onOpenUsageAccess, tag = "setting-search-usage-open")
     ToggleRow("Search pill in the dock", "A search box above the dock that opens the Command Bar.", prefs.dockSearchPill, "setting-dock-pill") {
         onPrefs { p -> p.copy(dockSearchPill = it) }
     }

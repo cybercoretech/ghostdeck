@@ -2,9 +2,19 @@
 
 **A privacy-first Android launcher that rearranges itself for where you are, works as a power tool, and never phones home.**
 
-> 🚧 **Status: M0, M1, M2 and M3a (the search engine and the Command Bar) are merged on `main`, plus folders, pages, badges, wallpaper and the app drawer. M3b (smarter search) is in review; M3c (groups and handoff) follows.** What's on `main`: M1's home core plus universal widgets - Ghostdeck tiles (Clock, Next alarm, Battery, Quick note, Next event, System) and Android AppWidgets in one grid, manual stacks you cycle with a swipe, Void surfacing with reasons, the Haunt animation, the left panel (off by default), Spectral Glass icons and tiles, and one widget picker with search. The Command Bar finds apps, shortcuts and settings, does sums and conversions, and hands a timer, alarm or web search to the app that does it, all on the device; this branch makes it smarter (below). There's also folder rename and moving apps out of a folder, explicit add and remove page, notification badge styles (Off, Dot, Numbers with "99+" counts), a wallpaper chooser that opens the system file picker so it can reach any folder, the A-Z app drawer, and every launcher app showing up in the catalog. 445 app unit tests pass (710 across all modules), and the widget smoke test runs on a real device. Context Decks and plugins come in later milestones, and there's no release APK yet.
+> 🚧 **Status: M0, M1, M2, M3a (the Command Bar) and M3b (smarter search) are merged on `main`, plus folders, pages, badges, wallpaper and the app drawer. M3c (Smart Groups, AI Handoff and polish) is in review.** What's on `main`: M1's home core plus universal widgets - Ghostdeck tiles (Clock, Next alarm, Battery, Quick note, Next event, System) and Android AppWidgets in one grid, manual stacks you cycle with a swipe, Void surfacing with reasons, the Haunt animation, the left panel (off by default), Spectral Glass icons and tiles, and one widget picker with search. The Command Bar finds apps, shortcuts and settings, does sums and conversions, and hands a timer, alarm or web search to the app that does it, all on the device; M3b made it smarter and this branch adds groups and handoff (below). There's also folder rename and moving apps out of a folder, explicit add and remove page, notification badge styles (Off, Dot, Numbers with "99+" counts), a wallpaper chooser that opens the system file picker so it can reach any folder, the A-Z app drawer, and every launcher app showing up in the catalog. 510 app unit tests pass (831 across all modules), and the widget smoke test runs on a real device. Context Decks and plugins come in later milestones, and there's no release APK yet.
 
-Most recent additions - **smarter search** (M3b):
+Most recent additions - **groups, handoff and polish** (M3c):
+
+- **Smart Groups** - the apps view gets an `A-Z | GROUPS` toggle. Apps sort themselves by purpose (Social, Media, Games, Navigation, Work, Tools, Other) from what they can do, and a group marked `· auto` was filled by Ghostdeck. **BY USE** groups apps into Daily, Weekly, Rarely and Never from launches kept on the device (plus Usage Access if you turn it on).
+- **Your groups, your rules** - long-press an app for **Move to group** or **Remove from group**, long-press a header to rename, reorder or delete. **+ NEW GROUP** takes a rule like `package^=com.google` or `purpose=social OR label~/bank/i`, shows the live match count as you type, and points a caret at any mistake.
+- **Smart Folders** - **Put on home** turns a group into a home folder that keeps itself up to date. Delete the group and the folder says so instead of vanishing.
+- **New install announced** - "SignalWarden installed → added to Other", with **Undo** and **Put on home**, for 6 seconds.
+- **AI Handoff** - `@claude`, `@gpt` or `@gemini` followed by text opens that app with the text filled in (Android's PROCESS_TEXT, or plain share when an app has no PROCESS_TEXT). Ghostdeck never sends anything and still has no INTERNET permission.
+- **Terminal touches** - **Why this?** lines stream in, and the bar gets faint scanlines (a GPU shader on Android 13+, plain lines below). Settings → Appearance → **Textures**: Off, Subtle or On. With reduce motion or battery saver on, Subtle shows nothing and On shows plain lines.
+- **Fixes** - the menu over the bar is opaque, Ghostdeck ranks below **Ghostdeck settings** even after you use it, the Usage Access switch can always be turned off (with an **Open Usage Access** button while it isn't allowed), and browsers land in Tools rather than Social.
+
+Earlier - **smarter search** (M3b):
 
 - **Learns what you mean** - picks below the top result are remembered for that search, apps you open at this hour rank higher, and words like `selfie`, `directions` or `pdf` find the apps that can do it. Long-press any result for **Why this?**: what matched and every factor, in plain words.
 - **People, only if you ask** - `call mom` and `text sam running late` find contacts and open your dialer or messaging app with the number (and message) filled in; nothing is placed or sent for you. Contacts are read only after you tap **Allow contacts search**, and only in memory.
@@ -43,6 +53,14 @@ Earlier - the **Command Bar** (M3a):
 | Why this? | Search & suggestions |
 |---|---|
 | <img src="docs/screenshots/command-bar-why.png" width="240" alt="The Why this? sheet for Signal: a prefix match on Signal, used once recently, score 1.59"> | <img src="docs/screenshots/settings-search.png" width="240" alt="The Search and suggestions settings: Learning, Keep search history, Search contacts, Usage Access and the dock search pill"> |
+
+| Groups | Smart Folder |
+|---|---|
+| <img src="docs/screenshots/command-bar-groups.png" width="240" alt="The apps view in GROUPS mode with the Social · auto group: mail, messaging and chat apps"> | <img src="docs/screenshots/smart-folder.png" width="240" alt="The Media Smart Folder open over home, with its apps and an Edit group link"> |
+
+| AI Handoff | New install |
+|---|---|
+| <img src="docs/screenshots/handoff.png" width="240" alt="The Command Bar with @gpt hello there and an Ask ChatGPT handoff row"> | <img src="docs/screenshots/install-snackbar.png" width="240" alt="Home with a snackbar: SignalWarden installed, added to Other, with Undo and Put on home"> |
 
 ## 🔧 Build and install
 

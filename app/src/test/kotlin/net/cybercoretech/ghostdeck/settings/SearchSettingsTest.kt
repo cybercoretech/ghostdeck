@@ -119,7 +119,31 @@ class SearchSettingsTest {
         click("setting-search-usage")
         assertTrue(prefs.searchUsageAccess)
         assertEquals(1, usageOpened)
-        rule.onNodeWithText("Not allowed yet: tap to open Usage Access", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Not allowed yet", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun usageAccessOnButNotAllowedCanBeSwitchedOff() {
+        // On the tablet the switch could never be turned off while Usage Access was not allowed.
+        prefs = prefs.copy(searchUsageAccess = true)
+        show()
+        click("setting-search-usage")
+        assertFalse(prefs.searchUsageAccess)
+        assertEquals(0, usageOpened)
+    }
+
+    @Test fun usageAccessOnButNotAllowedHasAnOpenButton() {
+        prefs = prefs.copy(searchUsageAccess = true)
+        show()
+        click("setting-search-usage-open")
+        assertTrue(prefs.searchUsageAccess)
+        assertEquals(1, usageOpened)
+    }
+
+    @Test fun usageAccessOpenButtonOnlyWhileNotAllowed() {
+        usageGranted = true
+        prefs = prefs.copy(searchUsageAccess = true)
+        show()
+        rule.onNodeWithTag("setting-search-usage-open").assertDoesNotExist()
     }
 
     @Test fun whatGhostdeckKnowsListsAndRemovesCorrections() {

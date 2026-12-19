@@ -15,6 +15,7 @@ import android.util.Log
 import net.cybercoretech.ghostdeck.model.Action
 import net.cybercoretech.ghostdeck.model.AllowContactsSearch
 import net.cybercoretech.ghostdeck.model.Dial
+import net.cybercoretech.ghostdeck.model.Handoff
 import net.cybercoretech.ghostdeck.model.Sms
 import net.cybercoretech.ghostdeck.model.CopyText
 import net.cybercoretech.ghostdeck.model.ItemIds
@@ -55,6 +56,15 @@ class ActionRunner(private val context: Context, private val launcher: AppLaunch
         is Sms -> start(Intent(Intent.ACTION_SENDTO, ("smsto:" + Uri.encode(action.number)).toUri()).putExtra("sms_body", action.body))
         // The contacts row is home's own route (a permission request), not an intent.
         AllowContactsSearch -> false
+        // Opens the app with the text; the app decides what to do. Ghostdeck itself sends nothing anywhere.
+        is Handoff -> start(
+            if (action.processText) {
+                Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain").setPackage(action.packageName)
+                    .putExtra(Intent.EXTRA_PROCESS_TEXT, action.text).putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+            } else {
+                Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(action.packageName).putExtra(Intent.EXTRA_TEXT, action.text)
+            },
+        )
         is CopyText -> {
             context.getSystemService(ClipboardManager::class.java)
                 .setPrimaryClip(ClipData.newPlainText("Ghostdeck result", action.text))

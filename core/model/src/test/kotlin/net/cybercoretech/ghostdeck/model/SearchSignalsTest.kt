@@ -90,4 +90,9 @@ class SearchSignalsTest {
         assertEquals(s.queries, d.queries)
         assertTrue(s.clearQueries().queries.isEmpty())
     }
+
+    @Test fun handoffQueriesAreNeverKept() {
+        val s = SearchSignals().recordQuery("@claude secret plan").recordQuery("  @gpt hi")
+        assertEquals(emptyList<String>(), s.queries)
+    }
 }

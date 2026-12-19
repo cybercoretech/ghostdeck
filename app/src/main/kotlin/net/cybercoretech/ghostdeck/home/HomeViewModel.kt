@@ -35,13 +35,27 @@ import net.cybercoretech.ghostdeck.model.isOn
 import net.cybercoretech.ghostdeck.model.migrateBadgeStyle
 import net.cybercoretech.ghostdeck.model.migrateIconStyle
 import net.cybercoretech.ghostdeck.model.place
+import net.cybercoretech.ghostdeck.model.SmartGroups
+import net.cybercoretech.ghostdeck.model.SmartFolderItem
+import net.cybercoretech.ghostdeck.model.ItemIds
 import net.cybercoretech.ghostdeck.platform.DefaultAppsResolver
 import net.cybercoretech.ghostdeck.widgets.host.WidgetHostOps
 import net.cybercoretech.ghostdeck.widgets.host.deleteOrphans
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import net.cybercoretech.ghostdeck.catalog.AppEntry
+import net.cybercoretech.ghostdeck.model.AppKey
+import net.cybercoretech.ghostdeck.model.AppItem
+import net.cybercoretech.ghostdeck.model.exclude
+import net.cybercoretech.ghostdeck.model.allAppKeys
+import net.cybercoretech.ghostdeck.search.Grouper
 
 /** Config and catalog state are touched only on [io], which must be single-threaded. */
+/** A package installed while Ghostdeck runs, and the purpose group it went to. */
+data class NewInstall(val entry: AppEntry, val groupId: String, val groupName: String)
+
 class HomeViewModel(
     private val store: ConfigStore,
     catalog: AppCatalog,
@@ -54,12 +68,21 @@ class HomeViewModel(
     private val inFlightWidgets: () -> Set<Int> = { emptySet() },
     /** Debug builds: told the dry-run orphan list once, before anything is deleted. */
     private val logOrphans: ((List<Int>) -> Unit)? = null,
+    /** Capabilities per app (CapabilityProbe), for the purpose group a new install lands in. */
+    private val capabilitiesOf: (List<AppEntry>) -> Map<AppKey, Set<String>> = { emptyMap() },
 ) : ViewModel() {
     private val _state = MutableStateFlow(HomeUiState(Layout(), emptyMap(), emptySet()))
     val state: StateFlow<HomeUiState> = _state
 
     private var config: GhostdeckConfig? = null
     private var catalogState = CatalogState()
+
+    private val _newInstalls = MutableSharedFlow<NewInstall>(extraBufferCapacity = 8)
+    /** Packages installed while Ghostdeck runs (design §5.10): not updates, not returns from a locked profile or storage. */
+    val newInstalls: SharedFlow<NewInstall> = _newInstalls
+
+    /** Packages each user has had since the process started; an upsert of one of these is an update or a return. */
+    private val seenPackages = HashMap<Long, MutableSet<String>>()
 
     /** True while the original config file is unreadable: nothing may be written over it. */
     private var savesBlocked = false
@@ -148,7 +171,7 @@ class HomeViewModel(
         }
         _state.update {
             it.copy(
-                layout = next.activeDeck().layout, prefs = next.prefs, loaded = true, badges = gated(next.prefs.badgeStyle.isOn, badgeCounts.value), loadIssue = problem ?: it.loadIssue,
+                layout = next.activeDeck().layout, prefs = next.prefs, groups = next.groups, loaded = true, badges = gated(next.prefs.badgeStyle.isOn, badgeCounts.value), loadIssue = problem ?: it.loadIssue,
                 apps = catalogState.entries, unavailableUsers = catalogState.unavailableUsers, profiles = catalogState.profiles,
             )
         }
@@ -157,6 +180,7 @@ class HomeViewModel(
     private fun gated(on: Boolean, counts: Map<String, Int>) = if (on) counts else emptyMap()
 
     private fun onCatalogEvent(event: CatalogEvent) {
+        val installed = newPackage(event)
         catalogState = catalogState.reduce(event)
         val current = config
         if (current == null) return
@@ -164,6 +188,43 @@ class HomeViewModel(
         val after = before.reconcile(event, catalogState).resolveStale(catalogState)
         if (after != before) publish(current.updateActiveLayout { after }, null, save = true)
         else _state.update { it.copy(apps = catalogState.entries, unavailableUsers = catalogState.unavailableUsers, profiles = catalogState.profiles) }
+        installed?.let { announceInstall(it) }
+    }
+
+    /** The first entry of a package new to its user, judged before [event] is applied; only after that user's first snapshot. */
+    private fun newPackage(event: CatalogEvent): AppEntry? = when (event) {
+        is CatalogEvent.Snapshot -> {
+            seenPackages.getOrPut(event.userSerial) { HashSet() } += event.entries.map { it.key.packageName }
+            null
+        }
+        is CatalogEvent.PackageUpserted -> {
+            val seen = seenPackages[event.userSerial]
+            when {
+                seen == null -> null
+                seen.add(event.packageName) -> event.entries.firstOrNull()
+                else -> null
+            }
+        }
+        else -> null
+    }
+
+    private fun announceInstall(entry: AppEntry) {
+        val current = config ?: return
+        if (entry.key in current.activeDeck().layout.hidden) return
+        val purpose = Grouper.purposeOf(capabilitiesOf(listOf(entry))[entry.key].orEmpty())
+        val name = current.groups.overrides[purpose]?.name ?: Grouper.defaultName(purpose)
+        _newInstalls.tryEmit(NewInstall(entry, purpose, name))
+    }
+
+    /** The snackbar's Undo: the app leaves the group it was put in. */
+    fun undoInstall(install: NewInstall) = updateGroups { it.exclude(install.groupId, install.entry.key) }
+
+    /** The snackbar's Put on home: the app at the first free cell, unless home already has it. */
+    fun putInstallOnHome(install: NewInstall) = updateLayout { l ->
+        if (install.entry.key in l.allAppKeys()) l else {
+            val (page, cell) = l.firstFreeCell()
+            (l.place(AppItem(ItemIds.new(), install.entry.key), page, cell) as? LayoutResult.Ok)?.layout ?: l
+        }
     }
 
     /** Applies [f] to the active deck's layout and persists it. */
@@ -178,6 +239,20 @@ class HomeViewModel(
         viewModelScope.launch(io) {
             val current = config ?: return@launch
             publish(current.copy(prefs = f(current.prefs)), null, save = true)
+        }
+    }
+
+    /** A Smart Folder for [groupId] at the first free cell; a full home gets a new page, as Add to home does. */
+    fun putGroupOnHome(groupId: String) = updateLayout { l ->
+        val (page, cell) = l.firstFreeCell()
+        (l.place(SmartFolderItem(ItemIds.new(), groupId), page, cell) as? LayoutResult.Ok)?.layout ?: l
+    }
+
+    /** Smart Groups choices (design §5.10): applied to the current config and saved, like [updatePrefs]. */
+    fun updateGroups(f: (SmartGroups) -> SmartGroups) {
+        viewModelScope.launch(io) {
+            val current = config ?: return@launch
+            publish(current.copy(groups = f(current.groups)), null, save = true)
         }
     }
 

@@ -24,4 +24,11 @@ class ConfigValidationTest {
         assertNotNull(cfg(listOf(FolderItem("f", "F", listOf(app("a"), tile("t"))))).validationError())
     @Test fun duplicateAppWidgetIdIsInvalid() =
         assertNotNull(cfg(listOf(aw("a", 5), StackItem("s", listOf(aw("b", 5), tile("t"))))).validationError())
+    @Test fun smartFolderOnAPageIsValid() = assertNull(cfg(listOf(SmartFolderItem("sf", "social"))).validationError())
+    @Test fun smartFolderInsideAFolderIsInvalid() {
+        val err = cfg(listOf(FolderItem("f", "F", listOf(app("a"), SmartFolderItem("sf", "social"))))).validationError()
+        org.junit.Assert.assertTrue(err.orEmpty(), err.orEmpty().contains("smart folder inside folder"))
+    }
+    @Test fun smartFolderInAStackIsInvalid() =
+        assertNotNull(cfg(listOf(StackItem("s", listOf(tile("a"), SmartFolderItem("sf", "social"))))).validationError())
 }

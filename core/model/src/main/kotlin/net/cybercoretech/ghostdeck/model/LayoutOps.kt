@@ -215,7 +215,7 @@ fun Layout.move(itemId: String, to: Target): LayoutResult {
             }
         }
         is Target.IntoFolder -> {
-            if (item is FolderItem) return LayoutResult.Err(LayoutError.NestedFolder)
+            if (item is FolderItem || item is SmartFolderItem) return LayoutResult.Err(LayoutError.NestedFolder)
             if (item.isWidget) return LayoutResult.Err(LayoutError.InvalidTarget)
             val folder = findItem(to.folderId) ?: return LayoutResult.Err(LayoutError.UnknownItem)
             if (folder !is FolderItem) return LayoutResult.Err(LayoutError.InvalidTarget)
@@ -233,8 +233,8 @@ fun Layout.createFolder(draggedId: String, ontoId: String, name: String = "Folde
     val onto = findItem(ontoId)
     if (dragged == null || onto == null) return LayoutResult.Err(LayoutError.UnknownItem)
     if (draggedId == ontoId) return LayoutResult.Err(LayoutError.InvalidTarget)
-    if (dragged is FolderItem) return LayoutResult.Err(LayoutError.NestedFolder)
-    if (onto is FolderItem) return LayoutResult.Err(LayoutError.InvalidTarget)
+    if (dragged is FolderItem || dragged is SmartFolderItem) return LayoutResult.Err(LayoutError.NestedFolder)
+    if (onto is FolderItem || onto is SmartFolderItem) return LayoutResult.Err(LayoutError.InvalidTarget)
     if (dragged.isWidget || onto.isWidget) return LayoutResult.Err(LayoutError.InvalidTarget)
     // onto must be top-level (grid or dock), not a folder child
     val topLevel = pages.any { p -> p.placed.any { it.item.id == ontoId } } ||

@@ -7,7 +7,7 @@ import net.cybercoretech.ghostdeck.model.SearchSignals
 /** The most rows one search returns (the WEB fallback row included). */
 const val MAX_RESULTS = 12
 
-enum class ResultKind { APP, SHORTCUT, CALC, UNIT, TIMER, ALARM, SETTING, WEB, NOTICE, CONTACT, CALL, SMS, PERMISSION }
+enum class ResultKind { APP, SHORTCUT, CALC, UNIT, TIMER, ALARM, SETTING, WEB, NOTICE, CONTACT, CALL, SMS, PERMISSION, HANDOFF }
 
 /** One line of a "Why this?" breakdown: what contributed, in words, and by how much. */
 data class Reason(val label: String, val detail: String, val factor: Double)

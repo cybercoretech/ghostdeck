@@ -14,6 +14,7 @@ fun whyLines(result: SearchResult): List<String> =
         when (r.label) {
             "match", "lexicon" -> "Match: ${r.detail} · ${"%.2f".format(Locale.ROOT, r.factor)}"
             "command" -> "Command: ${r.detail}"
+            "handoff" -> "Handoff: ${r.detail}"
             else -> "${r.detail.replaceFirstChar { it.uppercase() }} · ×${"%.2f".format(Locale.ROOT, r.factor)}"
         }
     } + "Score ${"%.2f".format(Locale.ROOT, result.score)}"

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -33,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -115,6 +117,7 @@ import net.cybercoretech.ghostdeck.model.Layout
 import net.cybercoretech.ghostdeck.model.LayoutResult
 import net.cybercoretech.ghostdeck.model.Page
 import net.cybercoretech.ghostdeck.model.ShortcutItem
+import net.cybercoretech.ghostdeck.model.SmartFolderItem
 import net.cybercoretech.ghostdeck.model.StackItem
 import net.cybercoretech.ghostdeck.model.TileItem
 import net.cybercoretech.ghostdeck.model.addPage
@@ -143,6 +146,22 @@ import net.cybercoretech.ghostdeck.ui.theme.GhostdeckTheme
 import net.cybercoretech.ghostdeck.ui.theme.GlassSurface
 import net.cybercoretech.ghostdeck.ui.theme.LocalMotionPolicy
 import net.cybercoretech.ghostdeck.ui.theme.LocalTokens
+import net.cybercoretech.ghostdeck.model.updateRule
+import net.cybercoretech.ghostdeck.model.removeRule
+import net.cybercoretech.ghostdeck.model.rename
+import net.cybercoretech.ghostdeck.model.pin
+import net.cybercoretech.ghostdeck.model.move
+import net.cybercoretech.ghostdeck.model.exclude
+import net.cybercoretech.ghostdeck.model.addRule
+import net.cybercoretech.ghostdeck.model.SmartGroups
+import net.cybercoretech.ghostdeck.commandbar.membership
+import net.cybercoretech.ghostdeck.commandbar.moveTargets
+import net.cybercoretech.ghostdeck.commandbar.GroupEditorSheet
+import net.cybercoretech.ghostdeck.commandbar.GroupPickerSheet
+import net.cybercoretech.ghostdeck.commandbar.GroupHeaderMenu
+import net.cybercoretech.ghostdeck.commandbar.GroupCallbacks
+import net.cybercoretech.ghostdeck.search.GroupKind
+import net.cybercoretech.ghostdeck.search.AppGroup
 
 private const val PAGE_SWIPE_DP = 32
 private const val EDGE_DP = 40
@@ -153,8 +172,11 @@ private const val EDGE_HOLD_MS = 500L
 private sealed interface MenuTarget {
     data class Home(val itemId: String) : MenuTarget
     /** An app from the Command Bar; [why] is set when it came from a result row, so the menu offers Why this?. */
-    data class Drawer(val item: Item, val why: SearchResult? = null) : MenuTarget
+    data class Drawer(val item: Item, val why: SearchResult? = null, val group: AppGroup? = null) : MenuTarget
 }
+
+/** The group editor's job: a new rule group ([group] null), a rename, or a rule edit. */
+private data class GroupEdit(val group: AppGroup?, val rename: Boolean)
 
 /**
  * The home screen. It paints no opaque ground: the window shows the wallpaper and the orbs sit translucently over it.
@@ -195,6 +217,14 @@ fun HomeScreen(
     commandBar: CommandBarDeps? = null,
     /** Printable keys typed on home (a hardware keyboard): each opens the bar with that character. */
     typedKeys: Flow<Char> = emptyFlow(),
+    /** Smart Groups edits (design §5.10): transforms of the config's choices, like [onLayoutChange]. */
+    onGroupsChange: ((SmartGroups) -> SmartGroups) -> Unit = {},
+    /** "Put on home" on a group header: home gets a Smart Folder for that group. */
+    onPutGroupOnHome: (String) -> Unit = {},
+    /** Packages installed while Ghostdeck runs: each shows the "installed → added to" snackbar. */
+    newInstalls: Flow<NewInstall> = emptyFlow(),
+    onUndoInstall: (NewInstall) -> Unit = {},
+    onPutInstallOnHome: (NewInstall) -> Unit = {},
 ) {
     GhostdeckTheme(pack) {
         val registry = widgets ?: remember { WidgetRegistry() }
@@ -203,8 +233,14 @@ fun HomeScreen(
         val layoutPageCount = state.layout.pages.size.coerceAtLeast(1)
         val scope = rememberCoroutineScope()
         var openFolderId by remember { mutableStateOf<String?>(null) }
+        var openSmartFolderId by remember { mutableStateOf<String?>(null) }
         var menu by remember { mutableStateOf<MenuTarget?>(null) }
         var whyResult by remember { mutableStateOf<SearchResult?>(null) }
+        var groupMenu by remember { mutableStateOf<AppGroup?>(null) }
+        var groupPicker by remember { mutableStateOf<Pair<AppKey, AppGroup>?>(null) }
+        var groupEdit by remember { mutableStateOf<GroupEdit?>(null) }
+        var shownInstall by remember { mutableStateOf<NewInstall?>(null) }
+        LaunchedEffect(newInstalls) { newInstalls.collect { shownInstall = it } }
         var renaming by remember { mutableStateOf<FolderItem?>(null) }
         var showPicker by remember { mutableStateOf(false) }
         var showWidgetPicker by remember { mutableStateOf(false) }
@@ -229,8 +265,8 @@ fun HomeScreen(
         // One source of truth for "a layer is open over home": every gesture and edit path asks this
         // instead of repeating (and drifting from) its own list.
         val overlayOpen = {
-            menu != null || showPicker || showWidgetPicker || openFolderId != null ||
-                panelOpen || renaming != null || barOpen
+            menu != null || showPicker || showWidgetPicker || openFolderId != null || openSmartFolderId != null ||
+                panelOpen || renaming != null || barOpen || groupMenu != null
         }
 
         // isSystemApp is a binder call: it is answered from a cache that fills off the main thread when editing starts.
@@ -326,6 +362,10 @@ fun HomeScreen(
                 openFolderId = null
                 menu = null
                 whyResult = null
+                groupMenu = null
+                groupPicker = null
+                groupEdit = null
+                openSmartFolderId = null
                 showPicker = false
                 showWidgetPicker = false
                 panelOpen = false
@@ -355,13 +395,14 @@ fun HomeScreen(
         }
         // Back closes the topmost layer: item menu, rename dialog, picker, folder sheet, then edit mode.
         // The Command Bar owns Back itself (its BackHandler), disabled while the menu is over it.
-        BackHandler(enabled = renaming != null || menu != null || showPicker || showWidgetPicker || openFolderId != null || state.editing) {
+        BackHandler(enabled = renaming != null || menu != null || showPicker || showWidgetPicker || openFolderId != null || openSmartFolderId != null || state.editing) {
             when {
                 menu != null -> menu = null
                 renaming != null -> renaming = null
                 showPicker -> showPicker = false
                 showWidgetPicker -> showWidgetPicker = false
                 openFolderId != null -> openFolderId = null
+                openSmartFolderId != null -> openSmartFolderId = null
                 else -> onDoneEditing()
             }
         }
@@ -384,7 +425,13 @@ fun HomeScreen(
         // Remembered on its inputs: an unrelated recomposition (page change, edit chrome) must not recompose every tile.
         val draggingId = session.dragItem?.id
         val latestLayoutChange by rememberUpdatedState(onLayoutChange)
+        val barGroups by barDeps.groups.collectAsState()
+        // Smart Folders show a group's apps minus any hidden since it was grouped (design §5.10).
+        val homeGroups = remember(barGroups, hiddenApps) {
+            barGroups.associate { g -> g.id to g.copy(members = g.members.filter { it.entry.key !in hiddenApps }) }
+        }
         val env = remember(
+            homeGroups,
             state.apps, state.unavailableUsers, state.profiles, state.prefs.swipeMarks, state.prefs.debugGridBounds, state.badges,
             state.prefs.badgeStyle,
             launcher, icons, session, draggingId, shownTiles, onTileComposed, registry, state.editing, reduceMotion,
@@ -397,6 +444,7 @@ fun HomeScreen(
                 geometry = session.geometry, draggingId = draggingId,
                 shownTiles = shownTiles, onTileComposed = onTileComposed,
                 widgets = registry, editing = state.editing, reduceMotion = reduceMotion,
+                groups = homeGroups, openSmartFolder = { openSmartFolderId = it.id },
                 onResize = if (!state.editing) null else { id, sx, sy ->
                     latestLayoutChange { l ->
                         // An Android widget can't be made smaller than its provider allows.
@@ -507,12 +555,24 @@ fun HomeScreen(
                     onLongPressApp = { menu = MenuTarget.Drawer(AppItem(ItemIds.new(), it.key)) },
                     onLongPressResult = { r -> r.app?.let { menu = MenuTarget.Drawer(AppItem(ItemIds.new(), it.key), why = r) } },
                     onClose = { barOpen = false },
-                    backEnabled = menu == null && whyResult == null,
+                    backEnabled = menu == null && whyResult == null && groupMenu == null && groupPicker == null && groupEdit == null,
                     initialText = barInitial,
                     recentQueries = recentQueries,
+                    groups = barGroups,
+                    textures = state.prefs.textures,
+                    usageAccessOn = remember(barDeps) { barDeps.usageAccessOn() },
+                    groupCallbacks = GroupCallbacks(
+                        onAppLongPress = { e, g -> menu = MenuTarget.Drawer(AppItem(ItemIds.new(), e.key), group = g) },
+                        onHeaderLongPress = { groupMenu = it },
+                        onNewGroup = { groupEdit = GroupEdit(null, rename = false) },
+                    ),
                 )
             }
             state.loadIssue?.let { LoadIssueBanner(it, onDismissIssue, Modifier.align(Alignment.TopCenter)) }
+            InstallSnackbar(
+                shownInstall, onUndo = onUndoInstall, onPutOnHome = onPutInstallOnHome, onDismiss = { shownInstall = null },
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp),
+            )
             (openFolderId?.let { state.layout.findItem(it) } as? FolderItem)?.let { folder ->
                 // When its profile locks and every child goes hidden, the sheet must not stay up empty.
                 if (env.visibleChildren(folder).isEmpty()) LaunchedEffect(folder.id) { openFolderId = null }
@@ -539,10 +599,70 @@ fun HomeScreen(
                         // A Command Bar app is not in the layout: the menu must not offer home-only actions.
                         inLayout = target is MenuTarget.Home,
                         onWhyThis = (target as? MenuTarget.Drawer)?.why?.let { r -> { whyResult = r; menu = null } },
+                        group = (target as? MenuTarget.Drawer)?.group,
+                        opaque = barOpen,
+                        onMoveToGroup = { key, g -> groupPicker = key to g; menu = null },
+                        onRemoveFromGroup = { key, g -> onGroupsChange { it.exclude(g.id, key) }; menu = null },
                     )
                 }
             }
+            (openSmartFolderId?.let { state.layout.findItem(it) } as? SmartFolderItem)?.let { folder ->
+                SmartFolderSheet(
+                    folder, env.groups[folder.groupId], env,
+                    onLongPressApp = { menu = MenuTarget.Drawer(AppItem(ItemIds.new(), it.key)) },
+                    onEditGroup = { g -> groupMenu = g; openSmartFolderId = null },
+                    onRemove = { onLayoutChange { it.remove(folder.id) }; openSmartFolderId = null },
+                    onDismiss = { openSmartFolderId = null },
+                )
+            }
             whyResult?.let { WhyThisSheet(it) { whyResult = null } }
+            groupMenu?.let { g ->
+                GroupHeaderMenu(
+                    g,
+                    onRename = { groupEdit = GroupEdit(g, rename = true); groupMenu = null },
+                    onMove = { by ->
+                        val shown = barGroups.filter { it.kind != GroupKind.USAGE }.map { it.id }
+                        onGroupsChange { it.move(g.id, by, shown) }
+                        groupMenu = null
+                    },
+                    onPutOnHome = { onPutGroupOnHome(g.id); groupMenu = null },
+                    onEditRule = { groupEdit = GroupEdit(g, rename = false); groupMenu = null },
+                    onDelete = { onGroupsChange { it.removeRule(g.id) }; groupMenu = null },
+                    onDismiss = { groupMenu = null },
+                )
+            }
+            groupPicker?.let { (key, from) ->
+                GroupPickerSheet(
+                    moveTargets(state.groups, from.id),
+                    onPick = { to -> onGroupsChange { it.pin(to, key) }; groupPicker = null },
+                    onDismiss = { groupPicker = null },
+                )
+            }
+            groupEdit?.let { edit ->
+                val g = edit.group
+                GroupEditorSheet(
+                    title = when { g == null -> "New group"; edit.rename -> "Rename group"; else -> "Edit rule" },
+                    initialName = g?.name.orEmpty(),
+                    initialRule = when {
+                        g == null -> ""
+                        edit.rename -> null
+                        else -> state.groups.rules.firstOrNull { it.id == g.id }?.rule.orEmpty()
+                    },
+                    count = barDeps.ruleCount,
+                    onSave = { name, rule ->
+                        onGroupsChange { c ->
+                            when {
+                                g == null -> c.addRule(name, rule.orEmpty(), "r-" + ItemIds.new())
+                                edit.rename -> c.rename(g.id, name)
+                                // The editor's name is the group's name now: drop an older rename so it shows.
+                                else -> c.updateRule(g.id, name, rule.orEmpty()).rename(g.id, null)
+                            }
+                        }
+                        groupEdit = null
+                    },
+                    onDismiss = { groupEdit = null },
+                )
+            }
             renaming?.let { folder ->
                 RenameFolderDialog(
                     name = folder.name,
@@ -674,18 +794,24 @@ private fun ItemMenuHost(
     onRename: () -> Unit,
     inLayout: Boolean = true,
     onWhyThis: (() -> Unit)? = null,
+    /** Set for an app long-pressed in the GROUPS view: the menu says which group and offers the group rows. */
+    group: AppGroup? = null,
+    onMoveToGroup: (AppKey, AppGroup) -> Unit = { _, _ -> },
+    onRemoveFromGroup: (AppKey, AppGroup) -> Unit = { _, _ -> },
+    opaque: Boolean = false,
 ) {
     val layout = state.layout
     val ownerKey = when (item) {
         is AppItem -> item.app
         is ShortcutItem -> item.ownerKey(state.apps)
         // Widgets have no app shortcuts to look up.
-        is FolderItem, is AppWidgetItem, is TileItem, is StackItem -> null
+        is FolderItem, is AppWidgetItem, is TileItem, is StackItem, is SmartFolderItem -> null
     }
     val title = when (item) {
         is AppItem -> item.customLabel ?: state.apps[item.app]?.label ?: item.app.packageName.substringAfterLast('.')
         is ShortcutItem -> item.label
         is FolderItem -> item.name
+        is SmartFolderItem -> "Smart folder" // M3c Task 8
         is AppWidgetItem, is TileItem, is StackItem -> widgetTitle(item, state.apps)
     }
     val shortcuts by produceState(emptyList<AppShortcut>(), item.id) {
@@ -732,6 +858,15 @@ private fun ItemMenuHost(
         onRename = onRename,
         inLayout = inLayout,
         onWhyThis = onWhyThis,
+        groupLine = group?.let { g ->
+            val auto = (item as? AppItem)?.let { a -> g.members.firstOrNull { it.entry.key == a.app }?.auto } ?: true
+            "In " + membership(g, auto).removePrefix("in ")
+        },
+        onMoveToGroup = group?.let { g -> (item as? AppItem)?.let { a -> { onMoveToGroup(a.app, g) } } },
+        // Usage groups describe use, and Other is where removed apps go: neither has anything to remove from.
+        onRemoveFromGroup = group?.takeIf { it.kind != GroupKind.USAGE && it.id != "other" }
+            ?.let { g -> (item as? AppItem)?.let { a -> { onRemoveFromGroup(a.app, g) } } },
+        opaque = opaque,
     )
 }
 

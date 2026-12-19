@@ -17,6 +17,8 @@ sealed interface ParsedQuery {
     data class Text(val rest: String, val text: String) : ParsedQuery
     /** "apps": the Recent + A-Z apps view. */
     data object AppsView : ParsedQuery
+    /** "@<target> <text>": [rest] is everything after the "@"; the engine knows the targets, so it splits it. */
+    data class Handoff(val rest: String) : ParsedQuery
 }
 
 object QueryParser {
@@ -34,6 +36,8 @@ object QueryParser {
     private val TIME = Regex("""^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$""")
 
     fun parse(raw: String): ParsedQuery {
+        // Before trimming: handoff text is kept exactly as typed.
+        raw.trimStart().takeIf { it.startsWith("@") }?.let { return ParsedQuery.Handoff(it.drop(1)) }
         val text = raw.trim()
         val lower = text.lowercase()
         if (lower == "apps") return ParsedQuery.AppsView

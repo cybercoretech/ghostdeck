@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,9 +73,14 @@ import net.cybercoretech.ghostdeck.model.AppKey
 import net.cybercoretech.ghostdeck.model.GridSize
 import net.cybercoretech.ghostdeck.model.OpenApp
 import net.cybercoretech.ghostdeck.search.ResultKind
+import net.cybercoretech.ghostdeck.search.AppGroup
 import net.cybercoretech.ghostdeck.search.SearchResult
 import net.cybercoretech.ghostdeck.ui.theme.GhostdeckFonts
 import net.cybercoretech.ghostdeck.ui.theme.LocalTokens
+import android.os.Build
+import net.cybercoretech.ghostdeck.ui.theme.LocalMotionPolicy
+import net.cybercoretech.ghostdeck.ui.theme.terminalTexture
+import net.cybercoretech.ghostdeck.ui.theme.textureMode
 
 /** How long typing must pause before TalkBack hears the result count. */
 private const val ANNOUNCE_DELAY_MS = 300L
@@ -109,9 +115,17 @@ fun CommandBar(
     recentQueries: List<String> = emptyList(),
     /** A long-press on an app result (home adds Why this? to the app menu); other rows open Why this? here. */
     onLongPressResult: (SearchResult) -> Unit = { r -> r.app?.let(onLongPressApp) },
+    /** Smart Groups for the GROUPS view (design §5.10). */
+    groups: List<AppGroup> = emptyList(),
+    usageAccessOn: Boolean = false,
+    groupCallbacks: GroupCallbacks = GroupCallbacks(onAppLongPress = { e, _ -> onLongPressApp(e) }),
+    /** Prefs.textures: "on", "subtle" or "off" (design §6). */
+    textures: String = "subtle",
 ) {
     val tokens = LocalTokens.current
     var why by remember { mutableStateOf<SearchResult?>(null) }
+    // A-Z or GROUPS, remembered while home lives (design §5.8).
+    var groupsMode by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = backEnabled && why == null) { onClose() }
     ResizeForKeyboard()
     LaunchedEffect(Unit) { if (initialText.isNotEmpty()) state.onQuery(initialText) }
@@ -119,7 +133,11 @@ fun CommandBar(
     Box(
         Modifier.fillMaxSize().testTag("command-bar")
             // Opaque: on a device home's tiles and labels read through any translucency and muddle the grid.
-            .background(tokens.ground.copy(alpha = 1f)),
+            .background(tokens.ground.copy(alpha = 1f))
+            .terminalTexture(
+                LocalMotionPolicy.current.let { textureMode(Build.VERSION.SDK_INT, textures, it.reduceMotion, it.powerSave) },
+                subtle = textures != "on",
+            ),
     ) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(12.dp)) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -130,6 +148,9 @@ fun CommandBar(
                         onLongPress = onLongPressApp,
                         onPullDown = onClose,
                         modifier = Modifier.fillMaxSize(),
+                        groups = if (groupsMode) groups else null,
+                        usageAccessOn = usageAccessOn,
+                        groupCallbacks = groupCallbacks,
                         header = {
                             val searches = recentQueries.take(MAX_SEARCH_CHIPS)
                             if (searches.isNotEmpty()) {
@@ -153,7 +174,12 @@ fun CommandBar(
                                         repeat(grid.cols - shown.size) { Box(Modifier.weight(1f)) }
                                     }
                                 }
-                                item(key = "label-all", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("ALL APPS") }
+                            }
+                            item(key = "label-all", span = { GridItemSpan(maxLineSpan) }) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.weight(1f)) { SectionLabel("ALL APPS") }
+                                    AppsToggle(groupsMode) { groupsMode = it }
+                                }
                             }
                         },
                     )

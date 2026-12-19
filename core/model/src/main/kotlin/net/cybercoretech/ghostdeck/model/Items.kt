@@ -54,3 +54,11 @@ data class FolderItem(
     val name: String,
     val children: List<Item>,
 ) : Item
+
+/** A home folder that shows a Smart Group's apps live (design §5.10). Its members are the group's, never stored here. */
+@Serializable
+@SerialName("smartFolder")
+data class SmartFolderItem(
+    override val id: String,
+    val groupId: String,
+) : Item

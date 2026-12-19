@@ -49,6 +49,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,6 +95,9 @@ import net.cybercoretech.ghostdeck.ui.theme.LocalMotionPolicy
 import net.cybercoretech.ghostdeck.ui.theme.rememberMotionPolicy
 import net.cybercoretech.ghostdeck.ui.theme.rememberThemePack
 import net.cybercoretech.ghostdeck.ui.theme.tokensFor
+import net.cybercoretech.ghostdeck.search.AppGroup
+import net.cybercoretech.ghostdeck.search.Grouper
+import net.cybercoretech.ghostdeck.search.RuleApp
 
 /** Per-app purpose overrides stored on home items, for Spectral tints. */
 internal fun Layout.purposeOverrides(): Map<AppKey, Purpose> {
@@ -149,6 +153,7 @@ class MainActivity : ComponentActivity() {
                     container.store, container.catalog, container.defaults, container.io,
                     widgetHost = container.widgetHost,
                     inFlightWidgets = { setOfNotNull(container.bindFlow.inFlightId) },
+                    capabilitiesOf = { apps -> container.capabilities.capabilities(apps) },
                     logOrphans = if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                         { ids -> Log.d("Ghostdeck", "widget host orphans (deleting): $ids") }
                     } else null,
@@ -398,11 +403,18 @@ class MainActivity : ComponentActivity() {
                 CatalogState(state.apps, state.unavailableUsers).visibleApps().filter { it.key !in state.layout.hidden }
             }
             val latestSearchable by rememberUpdatedState(searchable)
+            // Probed once per catalog change; the index and the Smart Groups both read it.
+            var capabilities by remember { mutableStateOf(emptyMap<AppKey, Set<String>>()) }
+            val latestCapabilities by rememberUpdatedState(capabilities)
             LaunchedEffect(searchable) {
                 withContext(Dispatchers.Default) {
+                    val caps = container.capabilities.capabilities(searchable)
+                    capabilities = caps
                     container.searchEngine.index(
                         searchable, container.shortcutIndex.shortcuts(searchable, force = true),
-                        container.lexicon, container.capabilities.capabilities(searchable),
+                        container.lexicon, caps,
+                        handoffTargets = container.handoffProbe.targets(searchable),
+                        selfPackage = packageName,
                     )
                 }
             }
@@ -414,6 +426,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val latestPrefs by rememberUpdatedState(state.prefs)
+            // Smart Groups re-run only when the apps, their capabilities, the choices, the signals or Usage Access change.
+            val barGroups = remember { MutableStateFlow(emptyList<AppGroup>()) }
+            val groupSignals by container.signals.signals.collectAsStateWithLifecycle()
+            val usageOn = state.prefs.searchUsageAccess && usageAccessGranted
+            LaunchedEffect(searchable, capabilities, state.groups, groupSignals, usageOn) {
+                barGroups.value = withContext(Dispatchers.Default) {
+                    Grouper.group(searchable, capabilities, state.groups, groupSignals, usageOn, System.currentTimeMillis(), ZoneId.systemDefault())
+                }
+            }
             val barScope = rememberCoroutineScope()
             val commandBar = remember {
                 CommandBarDeps(
@@ -434,6 +455,8 @@ class MainActivity : ComponentActivity() {
                             val apps = latestSearchable
                             container.searchEngine.index(
                                 apps, container.shortcutIndex.shortcuts(apps), container.lexicon, container.capabilities.capabilities(apps),
+                                handoffTargets = container.handoffProbe.targets(apps),
+                                selfPackage = packageName,
                             )
                             // Cached for 5 minutes inside AndroidContacts, so opening the bar often costs nothing.
                             if (latestPrefs.searchContacts && container.contacts.granted()) {
@@ -446,6 +469,15 @@ class MainActivity : ComponentActivity() {
                     recentQueries = { container.signals.signals.value.queries.asReversed().take(3) },
                     allowContacts = ::requestContacts,
                     refreshes = barRefreshes,
+                    groups = barGroups,
+                    usageAccessOn = { latestPrefs.searchUsageAccess && usageAccessGranted },
+                    ruleCount = { rule ->
+                        val caps = latestCapabilities
+                        latestSearchable.count { e ->
+                            val c = caps[e.key].orEmpty()
+                            rule.matches(RuleApp(e.label, e.key.packageName, Grouper.purposeOf(c), c))
+                        }
+                    },
                 )
             }
             val homeShowing = state.loaded && state.prefs.onboardingDone && !settingsOpen
@@ -475,6 +507,11 @@ class MainActivity : ComponentActivity() {
                             onEmptyLongPress = { viewModel.setEditing(true) },
                             onDoneEditing = { viewModel.setEditing(false) },
                             onLayoutChange = viewModel::updateLayout,
+                            onGroupsChange = viewModel::updateGroups,
+                            onPutGroupOnHome = viewModel::putGroupOnHome,
+                            newInstalls = viewModel.newInstalls,
+                            onUndoInstall = viewModel::undoInstall,
+                            onPutInstallOnHome = viewModel::putInstallOnHome,
                             onOpenSettings = { settingsOpen = true },
                             onSwipeUp = {},
                             commandBar = commandBar,

@@ -25,6 +25,13 @@ import net.cybercoretech.ghostdeck.search.whyLines
 import net.cybercoretech.ghostdeck.ui.theme.GlassSurface
 import net.cybercoretech.ghostdeck.ui.theme.GhostdeckFonts
 import net.cybercoretech.ghostdeck.ui.theme.LocalTokens
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import kotlinx.coroutines.delay
+import net.cybercoretech.ghostdeck.ui.theme.LocalMotionPolicy
+import net.cybercoretech.ghostdeck.ui.theme.streamDelayMs
 
 /**
  * Why this? (design §5.2, §5.8): what matched and every ranking factor, in plain words. Back or a tap outside closes it.
@@ -49,9 +56,21 @@ fun WhyThisSheet(result: SearchResult, onDismiss: () -> Unit) {
                     "Why ${result.title}?", Modifier.semantics { heading() },
                     color = tokens.text, fontFamily = GhostdeckFonts.mono, fontSize = 16.sp,
                 )
-                whyLines(result).forEach { line ->
+                val lines = remember(result) { whyLines(result) }
+                // Terminal stream: one line at a time, all at once when motion is reduced or the battery saver is on.
+                val motion = LocalMotionPolicy.current
+                val instant = motion.reduceMotion || motion.powerSave
+                var shown by remember(result) { mutableIntStateOf(if (instant) lines.size else minOf(1, lines.size)) }
+                LaunchedEffect(result, instant) {
+                    if (instant) shown = lines.size
+                    else while (shown < lines.size) {
+                        delay(streamDelayMs(lines.size))
+                        shown++
+                    }
+                }
+                lines.take(shown).forEachIndexed { i, line ->
                     Text(
-                        "❯ $line", Modifier.padding(top = 8.dp),
+                        "❯ $line", Modifier.padding(top = 8.dp).testTag("why-line-$i"),
                         color = tokens.muted, fontFamily = GhostdeckFonts.mono, fontSize = 13.sp,
                     )
                 }

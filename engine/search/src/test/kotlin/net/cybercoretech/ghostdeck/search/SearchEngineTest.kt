@@ -31,6 +31,24 @@ class SearchEngineTest {
         assertEquals("Spotify", e.search("spotfiy", ctx).first().title)
     }
 
+    @Test fun selfAppRanksBelowItsSettings() {
+        val self = app("Ghostdeck", pkg = "net.cybercoretech.ghostdeck")
+        val e = SearchEngine().apply { index(listOf(self, signal), emptyList(), selfPackage = self.key.packageName) }
+        val kinds = e.search("ghostdeck", ctx).map { it.kind }
+        assertTrue(kinds.toString(), kinds.indexOf(ResultKind.SETTING) in 0 until kinds.indexOf(ResultKind.APP))
+    }
+
+    @Test fun selfAppStaysBelowSettingsWhenUsed() {
+        // On the tablet: x0.50 for self, then "used 2x recently" x2.08 put the app back above its settings.
+        val self = app("Ghostdeck", pkg = "net.cybercoretech.ghostdeck")
+        val usage = ResultScorer { r, _ -> if (r.kind == ResultKind.APP) Reason("frecency", "used 2× recently", 2.08) else null }
+        val e = SearchEngine(listOf(usage)).apply { index(listOf(self, signal), emptyList(), selfPackage = self.key.packageName) }
+        val results = e.search("ghostdeck", ctx)
+        val kinds = results.map { it.kind }
+        assertTrue(kinds.toString(), kinds.indexOf(ResultKind.SETTING) in 0 until kinds.indexOf(ResultKind.APP))
+        assertTrue(results.first { it.kind == ResultKind.APP }.reasons.none { it.label == "frecency" })
+    }
+
     @Test fun packageSegmentsAreAliases() {
         val camera = app("Camera", pkg = "com.google.android.GoogleCamera")
         assertEquals("Camera", engine(listOf(camera, signal)).search("googlecamera", ctx).first().title)

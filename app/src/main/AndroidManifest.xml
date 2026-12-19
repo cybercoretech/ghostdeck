@@ -67,6 +67,15 @@
             <action android:name="android.intent.action.SENDTO" />
             <data android:scheme="smsto" />
         </intent>
+        <!-- AI Handoff (design 5.6): apps that take shared text, found by package; no network, no permission. -->
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="text/plain" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT" />
+            <data android:mimeType="text/plain" />
+        </intent>
         <!-- AppWidget providers, so the picker can list them and hosted views can load their resources. -->
         <intent><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent>
         <!-- Map apps, for the "go" purpose of Spectral tiles. -->

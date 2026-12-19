@@ -14,6 +14,9 @@ import net.cybercoretech.ghostdeck.model.WebSearch
 const val LEXICON_FACTOR = 0.70
 /** Under a strong match, subsequence matches below this quality are dropped. */
 private const val WEAK_SUBSEQUENCE = 0.55
+/** Ghostdeck's own app row: half its match, so "Ghostdeck settings" comes first. */
+private const val SELF_FACTOR = 0.5
+private const val SELF_REASON = "self"
 /** Shorter queries never use the lexicon: two letters prefix too many words. */
 private const val LEXICON_MIN_QUERY = 3
 
@@ -28,7 +31,13 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
     private class IndexedApp(val entry: AppEntry, val label: Prepared, val aliases: List<Prepared>, val capabilities: Set<String>)
     private class LexiconWord(val word: Prepared, val capability: String)
     private class IndexedShortcut(val shortcut: SearchShortcut, val label: Prepared, val appLabel: String)
-    private class Index(val apps: List<IndexedApp>, val shortcuts: List<IndexedShortcut>, val lexicon: List<LexiconWord> = emptyList())
+    private class Index(
+        val apps: List<IndexedApp>,
+        val shortcuts: List<IndexedShortcut>,
+        val lexicon: List<LexiconWord> = emptyList(),
+        val handoff: List<IndexedTarget> = emptyList(),
+        val selfPackage: String? = null,
+    )
 
     @Volatile private var current = Index(emptyList(), emptyList())
     @Volatile private var contacts: List<IndexedContact> = emptyList()
@@ -50,12 +59,18 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
         shortcuts: List<SearchShortcut>,
         lexicon: Lexicon = Lexicon(),
         capabilities: Map<AppKey, Set<String>> = emptyMap(),
+        /** Apps that accept shared text, for `@target text` (AI Handoff, design §5.6). */
+        handoffTargets: List<HandoffTarget> = emptyList(),
+        /** Ghostdeck's own package: its app row ranks below "Ghostdeck settings", which is what people want. */
+        selfPackage: String? = null,
     ) {
         val labels = apps.associate { (it.key.packageName to it.key.userSerial) to it.label }
         current = Index(
             apps.map { IndexedApp(it, Prepared(it.label), aliasesFor(it.key).map(::Prepared), capabilities[it.key].orEmpty()) },
             shortcuts.mapNotNull { s -> labels[s.packageName to s.userSerial]?.let { IndexedShortcut(s, Prepared(s.label), it) } },
             lexicon.entries.flatMap { e -> e.words.map { LexiconWord(Prepared(it), e.capability) } },
+            handoffTargets.map(::IndexedTarget),
+            selfPackage,
         )
     }
 
@@ -66,6 +81,8 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
     fun search(raw: String, context: SearchContext): List<SearchResult> {
         val ctx = context.copy(query = raw)
         val parsed = QueryParser.parse(raw)
+        // Handoff rows stand alone: no fuzzy rows and no web row under an @ query.
+        if (parsed is ParsedQuery.Handoff) return handoffRows(parsed.rest, current.handoff).take(MAX_RESULTS)
         val commands = commandResults(parsed, ctx, contacts)
         val fuzzyText = when (parsed) {
             is ParsedQuery.FreeText -> parsed.text
@@ -97,6 +114,7 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
             val lex = app.capabilities.mapNotNull { lexiconHits[it] }.maxByOrNull { it.quality }
             val m = listOfNotNull(own, lex).maxByOrNull { it.quality } ?: return@forEach
             val key = app.entry.key
+            val self = key.packageName == index.selfPackage
             out.add(m.kind to SearchResult(
                 id = "app:${key.packageName}/${key.className}/${key.userSerial}",
                 title = app.entry.label,
@@ -104,8 +122,8 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
                 kind = ResultKind.APP,
                 action = OpenApp(key),
                 app = app.entry,
-                score = m.quality,
-                reasons = listOf(matchReason(m)),
+                score = if (self) m.quality * SELF_FACTOR else m.quality,
+                reasons = listOfNotNull(matchReason(m), if (self) Reason(SELF_REASON, "Ghostdeck itself, below its settings", SELF_FACTOR) else null),
             ))
         }
         SETTINGS.forEach { (target, prepared) ->
@@ -168,9 +186,13 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
         }.map { it.second }
     }
 
-    /** score = match quality x every scorer's factor (skipped with learning off), best first, ties by title. */
+    /**
+     * score = match quality x every scorer's factor (skipped with learning off), best first, ties by title.
+     * Ghostdeck's own row gets no factors: launching yourself would lift it back above its settings.
+     */
     internal fun rank(results: List<SearchResult>, ctx: SearchContext): List<SearchResult> {
         val scored = if (!ctx.learning || scorers.isEmpty()) results else results.map { r ->
+            if (r.reasons.any { it.label == SELF_REASON }) return@map r
             val factors = scorers.mapNotNull { it.factor(r, ctx) }
             if (factors.isEmpty()) r
             else r.copy(score = factors.fold(r.score) { s, f -> s * f.factor }, reasons = r.reasons + factors)
