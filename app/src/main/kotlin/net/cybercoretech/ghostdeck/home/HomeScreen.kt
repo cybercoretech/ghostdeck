@@ -559,6 +559,7 @@ fun HomeScreen(
                     initialText = barInitial,
                     recentQueries = recentQueries,
                     groups = barGroups,
+                    textures = state.prefs.textures,
                     usageAccessOn = remember(barDeps) { barDeps.usageAccessOn() },
                     groupCallbacks = GroupCallbacks(
                         onAppLongPress = { e, g -> menu = MenuTarget.Drawer(AppItem(ItemIds.new(), e.key), group = g) },

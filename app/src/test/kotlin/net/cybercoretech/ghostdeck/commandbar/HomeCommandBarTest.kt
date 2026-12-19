@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assert
 import net.cybercoretech.ghostdeck.model.Placed
 import net.cybercoretech.ghostdeck.model.cell
 import net.cybercoretech.ghostdeck.testutil.RobolectricMotion
@@ -260,6 +261,25 @@ class HomeCommandBarTest {
 
     private fun firstRowSays(start: String) = rule.onAllNodesWithTag("command-result-0").fetchSemanticsNodes()
         .any { n -> n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.startsWith(start) } }
+
+    @Test fun theBarPanelFollowsTheTexturesPref() {
+        show(prefs = Prefs(textures = "off"))
+        openBar()
+        rule.onNodeWithTag("command-bar").assert(
+            androidx.compose.ui.test.SemanticsMatcher.expectValue(net.cybercoretech.ghostdeck.ui.theme.TextureModeKey, net.cybercoretech.ghostdeck.ui.theme.TextureMode.NONE),
+        )
+    }
+
+    @Test fun theBarPanelKeepsStaticLinesWhenOn() {
+        // These tests run with animations off (reduced motion): "on" still gets static lines, "subtle" gets none.
+        show(prefs = Prefs(textures = "on"))
+        openBar()
+        rule.onNodeWithTag("command-bar").assert(
+            androidx.compose.ui.test.SemanticsMatcher("has a texture") { n ->
+                n.config.getOrElseNullable(net.cybercoretech.ghostdeck.ui.theme.TextureModeKey) { null }.let { it != null && it != net.cybercoretech.ghostdeck.ui.theme.TextureMode.NONE }
+            },
+        )
+    }
 
     @Test fun groupsFromDepsShowInTheBar() {
         val entry = apps.values.first()

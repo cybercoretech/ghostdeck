@@ -176,6 +176,10 @@ private fun MainPage(
 
     SectionTitle("Appearance")
     NavRow("Wallpaper", "setting-wallpaper", onWallpaper)
+    // One row that cycles Subtle → Off → On: the Terminal scanlines (design §6).
+    NavRow("Textures: ${TEXTURE_LABELS[prefs.textures] ?: "Subtle"}", "settings-textures") {
+        onPrefs { p -> p.copy(textures = TEXTURE_NEXT[p.textures] ?: "off") }
+    }
 
     SectionTitle("Home")
     ToggleRow("Fine positioning", "Place icons on half-cell steps. Long-press still snaps to whole cells when off.", prefs.fineGrid, "setting-fine-grid") {
@@ -322,6 +326,9 @@ private fun ChoiceRow(label: String, tag: String, selected: Boolean, onSelect: (
         BodyText(label, Modifier.padding(start = 12.dp))
     }
 }
+
+private val TEXTURE_LABELS = mapOf("on" to "On", "subtle" to "Subtle", "off" to "Off")
+private val TEXTURE_NEXT = mapOf("subtle" to "off", "off" to "on", "on" to "subtle")
 
 @Composable
 internal fun NavRow(label: String, tag: String, onClick: () -> Unit) {
