@@ -16,6 +16,7 @@ const val LEXICON_FACTOR = 0.70
 private const val WEAK_SUBSEQUENCE = 0.55
 /** Ghostdeck's own app row: half its match, so "Ghostdeck settings" comes first. */
 private const val SELF_FACTOR = 0.5
+private const val SELF_REASON = "self"
 /** Shorter queries never use the lexicon: two letters prefix too many words. */
 private const val LEXICON_MIN_QUERY = 3
 
@@ -122,7 +123,7 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
                 action = OpenApp(key),
                 app = app.entry,
                 score = if (self) m.quality * SELF_FACTOR else m.quality,
-                reasons = listOfNotNull(matchReason(m), if (self) Reason("self", "Ghostdeck itself, below its settings", SELF_FACTOR) else null),
+                reasons = listOfNotNull(matchReason(m), if (self) Reason(SELF_REASON, "Ghostdeck itself, below its settings", SELF_FACTOR) else null),
             ))
         }
         SETTINGS.forEach { (target, prepared) ->
@@ -185,9 +186,13 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
         }.map { it.second }
     }
 
-    /** score = match quality x every scorer's factor (skipped with learning off), best first, ties by title. */
+    /**
+     * score = match quality x every scorer's factor (skipped with learning off), best first, ties by title.
+     * Ghostdeck's own row gets no factors: launching yourself would lift it back above its settings.
+     */
     internal fun rank(results: List<SearchResult>, ctx: SearchContext): List<SearchResult> {
         val scored = if (!ctx.learning || scorers.isEmpty()) results else results.map { r ->
+            if (r.reasons.any { it.label == SELF_REASON }) return@map r
             val factors = scorers.mapNotNull { it.factor(r, ctx) }
             if (factors.isEmpty()) r
             else r.copy(score = factors.fold(r.score) { s, f -> s * f.factor }, reasons = r.reasons + factors)
