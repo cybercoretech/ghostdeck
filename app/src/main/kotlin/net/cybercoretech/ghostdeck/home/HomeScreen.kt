@@ -606,6 +606,7 @@ fun HomeScreen(
                         onWhyThis = (target as? MenuTarget.Drawer)?.why?.let { r -> { whyResult = r; menu = null } },
                         group = (target as? MenuTarget.Drawer)?.group,
                         opaque = barOpen,
+                        smartFolderName = (item as? SmartFolderItem)?.let { homeGroups[it.groupId]?.name ?: GROUP_REMOVED },
                         onMoveToGroup = { key, g -> groupPicker = key to g; menu = null },
                         onRemoveFromGroup = { key, g -> onGroupsChange { it.exclude(g.id, key) }; menu = null },
                     )
@@ -804,6 +805,8 @@ private fun ItemMenuHost(
     onMoveToGroup: (AppKey, AppGroup) -> Unit = { _, _ -> },
     onRemoveFromGroup: (AppKey, AppGroup) -> Unit = { _, _ -> },
     opaque: Boolean = false,
+    /** A Smart Folder's menu title: its group's name, or "Group removed". */
+    smartFolderName: String? = null,
 ) {
     val layout = state.layout
     val ownerKey = when (item) {
@@ -816,7 +819,7 @@ private fun ItemMenuHost(
         is AppItem -> item.customLabel ?: state.apps[item.app]?.label ?: item.app.packageName.substringAfterLast('.')
         is ShortcutItem -> item.label
         is FolderItem -> item.name
-        is SmartFolderItem -> "Smart folder" // M3c Task 8
+        is SmartFolderItem -> smartFolderName ?: GROUP_REMOVED
         is AppWidgetItem, is TileItem, is StackItem -> widgetTitle(item, state.apps)
     }
     val shortcuts by produceState(emptyList<AppShortcut>(), item.id) {
