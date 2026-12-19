@@ -1,6 +1,11 @@
 package net.cybercoretech.ghostdeck.commandbar
 
+import android.app.Activity
 import android.graphics.Rect
+import android.view.WindowManager
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -68,8 +73,6 @@ import net.cybercoretech.ghostdeck.search.SearchResult
 import net.cybercoretech.ghostdeck.ui.theme.GhostdeckFonts
 import net.cybercoretech.ghostdeck.ui.theme.LocalTokens
 
-/** The Terminal Ghost panel's opacity (parent spec §2b.1). */
-private const val PANEL_ALPHA = 0.92f
 /** How long typing must pause before TalkBack hears the result count. */
 private const val ANNOUNCE_DELAY_MS = 300L
 
@@ -101,11 +104,13 @@ fun CommandBar(
 ) {
     val tokens = LocalTokens.current
     BackHandler(enabled = backEnabled) { onClose() }
+    ResizeForKeyboard()
     LaunchedEffect(Unit) { if (initialText.isNotEmpty()) state.onQuery(initialText) }
     val runSelected: () -> Unit = { state.results.getOrNull(state.selected)?.let { onRun(it, null) } }
     Box(
         Modifier.fillMaxSize().testTag("command-bar")
-            .background(tokens.glass.copy(alpha = PANEL_ALPHA)),
+            // Opaque: on a device home's tiles and labels read through any translucency and muddle the grid.
+            .background(tokens.ground.copy(alpha = 1f)),
     ) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(12.dp)) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -150,6 +155,24 @@ fun CommandBar(
             Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.accent))
             CommandInput(state, runSelected, onClose)
         }
+    }
+}
+
+/**
+ * Home pans for a keyboard (manifest adjustPan, so home never resizes). While the bar is up the window resizes
+ * instead, so imePadding lifts the input exactly onto the keyboard; the old mode comes back when the bar closes.
+ */
+@Composable
+private fun ResizeForKeyboard() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = (view.context as? Activity)?.window
+            ?: (view.parent as? DialogWindowProvider)?.window
+        val before = window?.attributes?.softInputMode
+        window?.setSoftInputMode(
+            (before ?: 0) and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv() or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+        )
+        onDispose { if (before != null) window.setSoftInputMode(before) }
     }
 }
 

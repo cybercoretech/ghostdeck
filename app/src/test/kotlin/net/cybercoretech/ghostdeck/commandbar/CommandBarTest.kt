@@ -2,9 +2,13 @@ package net.cybercoretech.ghostdeck.commandbar
 
 import android.content.Context
 import android.graphics.Rect
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.input.key.Key
@@ -185,5 +189,27 @@ class CommandBarTest {
         type("apps")
         rule.onNodeWithTag("drawer-grid").assertIsDisplayed()
         rule.onAllNodesWithTag("command-results").assertCountEquals(0)
+    }
+
+    @Test fun theWindowResizesForTheKeyboardOnlyWhileTheBarIsUp() {
+        // Home pans for a keyboard (manifest adjustPan); the bar must resize instead, or imePadding counts the
+        // keyboard twice and leaves a keyboard-high gap under the input.
+        fun mode() = rule.activity.window.attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST
+        rule.runOnUiThread { rule.activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN) }
+        var shown by mutableStateOf(true)
+        val engine = SearchEngine().apply { index(emptyList(), emptyList()) }
+        val tileEnv = env(emptyList())
+        rule.setContent {
+            GhostdeckTheme(ThemeRepository(ctx).load("ghostdeck")) {
+                val scope = rememberCoroutineScope()
+                val state = remember { CommandBarState({ q -> engine.search(q, SearchContext(0)) }, scope) }
+                if (shown) CommandBar(state, emptyList(), emptySet(), emptyList(), tileEnv, GridSize(), { _, _ -> }, {}, {})
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE, mode())
+        shown = false
+        rule.waitForIdle()
+        assertEquals(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN, mode())
     }
 }
