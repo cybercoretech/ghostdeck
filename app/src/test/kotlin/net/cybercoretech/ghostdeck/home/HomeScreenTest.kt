@@ -125,6 +125,13 @@ class HomeScreenTest {
 
     private fun page(vararg p: Placed) = Layout(pages = listOf(Page(p.toList())))
 
+    @Test fun noPackageNameLabelsBeforeFirstSnapshot() {
+        // Right after an install the tablet showed "vending", "authenticator2" until the catalog arrived.
+        val maps = key("maps")
+        show(page(Placed(AppItem("maps", maps), cell(0, 0))), apps = emptyMap(), profiles = emptyMap())
+        rule.onAllNodesWithText("maps", useUnmergedTree = true).assertCountEquals(0)
+    }
+
     @Test fun rendersAppAtCell() {
         val maps = key("maps")
         show(page(Placed(AppItem("maps", maps), cell(2, 3))), apps(maps))

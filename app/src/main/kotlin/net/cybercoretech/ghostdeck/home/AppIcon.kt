@@ -211,7 +211,8 @@ private fun ItemTileContent(item: Item, env: TileEnv, iconSize: Dp, showLabel: B
         is AppItem -> {
             val entry = env.apps[item.app]
             val available = env.stateOf(item) == TileState.Normal
-            val label = item.customLabel ?: entry?.label ?: item.app.packageName.substringAfterLast('.')
+            // Before the catalog's first snapshot no app is known yet: a blank label, not a package-name stand-in.
+            val label = item.customLabel ?: entry?.label ?: if (env.apps.isEmpty()) "" else item.app.packageName.substringAfterLast('.')
             AppIcon(
                 id = item.id, label = label, available = available, showLabel = showLabel, index = index, iconSize = iconSize, modifier = modifier,
                 announce = env.profiles[item.app.userSerial]?.spoken(), alreadyShown = item.id in env.shownTiles, onShown = { env.shownTiles += item.id },
