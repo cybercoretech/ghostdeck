@@ -18,6 +18,8 @@ internal class Prepared(val text: String) {
     val normalized: String = normalize(text)
     val words: List<String> = normalized.split(' ')
     val initials: String = words.joinToString("") { it.take(1) }
+    /** What a typo is measured against: each word, and the whole text without spaces (see [typoQuality]). */
+    val typoCandidates: List<String> = (words + normalized.replace(" ", "")).distinct()
 }
 
 object Matcher {
@@ -49,8 +51,10 @@ object Matcher {
         if (words.size >= 2 && q.length >= 2 && !q.contains(' ') && target.initials.startsWith(q)) {
             return Match(0.75, MatchKind.INITIALS, target.text)
         }
-        subsequence(q.replace(" ", ""), t)?.let { return Match(it, MatchKind.SUBSEQUENCE, target.text) }
-        return typoQuality(q, t)?.let { Match(it, MatchKind.TYPO, target.text) }
+        // Most queries have no space: skip the copy, it runs for every target that got this far.
+        val compact = if (' ' in q) q.replace(" ", "") else q
+        subsequence(compact, t)?.let { return Match(it, MatchKind.SUBSEQUENCE, target.text) }
+        return typoQualityPrepared(compact, target.typoCandidates)?.let { Match(it, MatchKind.TYPO, target.text) }
     }
 
     /**
