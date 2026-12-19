@@ -35,11 +35,11 @@ class LatencyTest {
         (0 until 300).forEach { i -> signals = signals.recordCorrection(queries0[i % queries0.size], "app:${apps[i].key.packageName}/Main/0", now) }
         signals = signals.mergeUsage(apps.take(300).associate { it.key.packageName to listOf(now - 86_400_000L, now) }, now)
         val engine = SearchEngine(listOf(FrecencyScorer(), TimeOfDayScorer(), CorrectionScorer(), UsageAccessScorer())).apply {
-            index(apps, shortcuts, lexicon, capabilities)
+            index(apps, shortcuts, lexicon, capabilities, handoffTargets = apps.take(20).map { HandoffTarget(it, processText = false) })
             indexContacts(contacts)
         }
         val ctx = SearchContext(nowMillis = now, signals = signals, contactsAccess = true)
-        val queries = queries0 + listOf("call ma", "text no hi", "selfie", "photowor")
+        val queries = queries0 + listOf("call ma", "text no hi", "selfie", "photowor", "@app1 summarise this", "@")
         repeat(50) { engine.search(queries[it % queries.size], ctx) }
         val times = (0 until 200).map { i ->
             val start = System.nanoTime()
@@ -48,7 +48,7 @@ class LatencyTest {
         }.sorted()
         val p50 = times[times.size / 2]
         val p95 = times[(times.size * 95) / 100]
-        println("LatencyTest: p50=%.2f ms p95=%.2f ms (600 apps, 3000 shortcuts, 1000 contacts, lexicon, 4 scorers)".format(p50, p95))
+        println("LatencyTest: p50=%.2f ms p95=%.2f ms (600 apps, 3000 shortcuts, 1000 contacts, lexicon, 4 scorers, 20 handoff targets)".format(p50, p95))
         assertTrue("p95 $p95 ms", p95 < 16.0)
     }
 }

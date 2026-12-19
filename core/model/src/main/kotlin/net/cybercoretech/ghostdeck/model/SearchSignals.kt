@@ -86,7 +86,8 @@ fun SearchSignals.removeCorrection(query: String, target: String): SearchSignals
 /** Keeps [text] trimmed as the newest search (a repeat moves to the end), at most 100; blank and call/text phrases are never kept. */
 fun SearchSignals.recordQuery(text: String): SearchSignals {
     val t = text.trim()
-    if (t.isEmpty() || t.substringBefore(' ').lowercase() in PHRASE_VERBS) return this
+    // Phrases carry names and messages, handoffs carry what you asked an app: neither is kept.
+    if (t.isEmpty() || t.startsWith("@") || t.substringBefore(' ').lowercase() in PHRASE_VERBS) return this
     return copy(queries = (queries.filter { it != t } + t).takeLast(MAX_QUERIES))
 }
 

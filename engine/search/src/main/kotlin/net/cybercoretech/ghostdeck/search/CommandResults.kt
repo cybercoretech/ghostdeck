@@ -43,7 +43,7 @@ internal fun commandResults(parsed: ParsedQuery, ctx: SearchContext, contacts: L
     )
     is ParsedQuery.Call -> callRows(parsed.target, contacts, ctx)
     is ParsedQuery.Text -> textRows(parsed.rest, contacts, ctx)
-    is ParsedQuery.Web, ParsedQuery.AppsView -> emptyList()
+    is ParsedQuery.Web, ParsedQuery.AppsView, is ParsedQuery.Handoff -> emptyList()
 }
 
 private fun calcRow(text: String): SearchResult? {

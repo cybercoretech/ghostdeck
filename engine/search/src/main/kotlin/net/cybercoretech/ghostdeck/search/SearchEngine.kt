@@ -28,7 +28,12 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
     private class IndexedApp(val entry: AppEntry, val label: Prepared, val aliases: List<Prepared>, val capabilities: Set<String>)
     private class LexiconWord(val word: Prepared, val capability: String)
     private class IndexedShortcut(val shortcut: SearchShortcut, val label: Prepared, val appLabel: String)
-    private class Index(val apps: List<IndexedApp>, val shortcuts: List<IndexedShortcut>, val lexicon: List<LexiconWord> = emptyList())
+    private class Index(
+        val apps: List<IndexedApp>,
+        val shortcuts: List<IndexedShortcut>,
+        val lexicon: List<LexiconWord> = emptyList(),
+        val handoff: List<IndexedTarget> = emptyList(),
+    )
 
     @Volatile private var current = Index(emptyList(), emptyList())
     @Volatile private var contacts: List<IndexedContact> = emptyList()
@@ -50,12 +55,15 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
         shortcuts: List<SearchShortcut>,
         lexicon: Lexicon = Lexicon(),
         capabilities: Map<AppKey, Set<String>> = emptyMap(),
+        /** Apps that accept shared text, for `@target text` (AI Handoff, design §5.6). */
+        handoffTargets: List<HandoffTarget> = emptyList(),
     ) {
         val labels = apps.associate { (it.key.packageName to it.key.userSerial) to it.label }
         current = Index(
             apps.map { IndexedApp(it, Prepared(it.label), aliasesFor(it.key).map(::Prepared), capabilities[it.key].orEmpty()) },
             shortcuts.mapNotNull { s -> labels[s.packageName to s.userSerial]?.let { IndexedShortcut(s, Prepared(s.label), it) } },
             lexicon.entries.flatMap { e -> e.words.map { LexiconWord(Prepared(it), e.capability) } },
+            handoffTargets.map(::IndexedTarget),
         )
     }
 
@@ -66,6 +74,8 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
     fun search(raw: String, context: SearchContext): List<SearchResult> {
         val ctx = context.copy(query = raw)
         val parsed = QueryParser.parse(raw)
+        // Handoff rows stand alone: no fuzzy rows and no web row under an @ query.
+        if (parsed is ParsedQuery.Handoff) return handoffRows(parsed.rest, current.handoff).take(MAX_RESULTS)
         val commands = commandResults(parsed, ctx, contacts)
         val fuzzyText = when (parsed) {
             is ParsedQuery.FreeText -> parsed.text
