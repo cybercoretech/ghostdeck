@@ -228,6 +228,7 @@ fun HomeScreen(
         val layoutPageCount = state.layout.pages.size.coerceAtLeast(1)
         val scope = rememberCoroutineScope()
         var openFolderId by remember { mutableStateOf<String?>(null) }
+        var openSmartFolderId by remember { mutableStateOf<String?>(null) }
         var menu by remember { mutableStateOf<MenuTarget?>(null) }
         var whyResult by remember { mutableStateOf<SearchResult?>(null) }
         var groupMenu by remember { mutableStateOf<AppGroup?>(null) }
@@ -257,8 +258,8 @@ fun HomeScreen(
         // One source of truth for "a layer is open over home": every gesture and edit path asks this
         // instead of repeating (and drifting from) its own list.
         val overlayOpen = {
-            menu != null || showPicker || showWidgetPicker || openFolderId != null ||
-                panelOpen || renaming != null || barOpen
+            menu != null || showPicker || showWidgetPicker || openFolderId != null || openSmartFolderId != null ||
+                panelOpen || renaming != null || barOpen || groupMenu != null
         }
 
         // isSystemApp is a binder call: it is answered from a cache that fills off the main thread when editing starts.
@@ -357,6 +358,7 @@ fun HomeScreen(
                 groupMenu = null
                 groupPicker = null
                 groupEdit = null
+                openSmartFolderId = null
                 showPicker = false
                 showWidgetPicker = false
                 panelOpen = false
@@ -386,13 +388,14 @@ fun HomeScreen(
         }
         // Back closes the topmost layer: item menu, rename dialog, picker, folder sheet, then edit mode.
         // The Command Bar owns Back itself (its BackHandler), disabled while the menu is over it.
-        BackHandler(enabled = renaming != null || menu != null || showPicker || showWidgetPicker || openFolderId != null || state.editing) {
+        BackHandler(enabled = renaming != null || menu != null || showPicker || showWidgetPicker || openFolderId != null || openSmartFolderId != null || state.editing) {
             when {
                 menu != null -> menu = null
                 renaming != null -> renaming = null
                 showPicker -> showPicker = false
                 showWidgetPicker -> showWidgetPicker = false
                 openFolderId != null -> openFolderId = null
+                openSmartFolderId != null -> openSmartFolderId = null
                 else -> onDoneEditing()
             }
         }
@@ -415,7 +418,13 @@ fun HomeScreen(
         // Remembered on its inputs: an unrelated recomposition (page change, edit chrome) must not recompose every tile.
         val draggingId = session.dragItem?.id
         val latestLayoutChange by rememberUpdatedState(onLayoutChange)
+        val barGroups by barDeps.groups.collectAsState()
+        // Smart Folders show a group's apps minus any hidden since it was grouped (design §5.10).
+        val homeGroups = remember(barGroups, hiddenApps) {
+            barGroups.associate { g -> g.id to g.copy(members = g.members.filter { it.entry.key !in hiddenApps }) }
+        }
         val env = remember(
+            homeGroups,
             state.apps, state.unavailableUsers, state.profiles, state.prefs.swipeMarks, state.prefs.debugGridBounds, state.badges,
             state.prefs.badgeStyle,
             launcher, icons, session, draggingId, shownTiles, onTileComposed, registry, state.editing, reduceMotion,
@@ -428,6 +437,7 @@ fun HomeScreen(
                 geometry = session.geometry, draggingId = draggingId,
                 shownTiles = shownTiles, onTileComposed = onTileComposed,
                 widgets = registry, editing = state.editing, reduceMotion = reduceMotion,
+                groups = homeGroups, openSmartFolder = { openSmartFolderId = it.id },
                 onResize = if (!state.editing) null else { id, sx, sy ->
                     latestLayoutChange { l ->
                         // An Android widget can't be made smaller than its provider allows.
@@ -504,7 +514,6 @@ fun HomeScreen(
                 if (state.prefs.dockSearchPill) DockSearchPill(onOpen = { openBar("") })
                 Dock(state.layout.dock, env)
             }
-            val barGroups by barDeps.groups.collectAsState()
             if (barOpen) {
                 val barScope = rememberCoroutineScope()
                 val barState = remember {
@@ -583,6 +592,15 @@ fun HomeScreen(
                         onRemoveFromGroup = { key, g -> onGroupsChange { it.exclude(g.id, key) }; menu = null },
                     )
                 }
+            }
+            (openSmartFolderId?.let { state.layout.findItem(it) } as? SmartFolderItem)?.let { folder ->
+                SmartFolderSheet(
+                    folder, env.groups[folder.groupId], env,
+                    onLongPressApp = { menu = MenuTarget.Drawer(AppItem(ItemIds.new(), it.key)) },
+                    onEditGroup = { g -> groupMenu = g; openSmartFolderId = null },
+                    onRemove = { onLayoutChange { it.remove(folder.id) }; openSmartFolderId = null },
+                    onDismiss = { openSmartFolderId = null },
+                )
             }
             whyResult?.let { WhyThisSheet(it) { whyResult = null } }
             groupMenu?.let { g ->

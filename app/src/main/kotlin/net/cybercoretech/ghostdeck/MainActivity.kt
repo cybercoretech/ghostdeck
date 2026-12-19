@@ -505,6 +505,7 @@ class MainActivity : ComponentActivity() {
                             onDoneEditing = { viewModel.setEditing(false) },
                             onLayoutChange = viewModel::updateLayout,
                             onGroupsChange = viewModel::updateGroups,
+                            onPutGroupOnHome = viewModel::putGroupOnHome,
                             onOpenSettings = { settingsOpen = true },
                             onSwipeUp = {},
                             commandBar = commandBar,

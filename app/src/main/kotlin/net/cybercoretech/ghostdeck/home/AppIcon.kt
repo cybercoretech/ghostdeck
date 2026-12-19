@@ -84,6 +84,7 @@ import net.cybercoretech.ghostdeck.ui.theme.LocalMotionPolicy
 import net.cybercoretech.ghostdeck.ui.theme.LocalTokens
 import net.cybercoretech.ghostdeck.ui.theme.materialize
 import net.cybercoretech.ghostdeck.widgets.WidgetRegistry
+import net.cybercoretech.ghostdeck.search.AppGroup
 
 private const val SWIPE_UP_DP = 24
 private const val STAGGER_MS = 20L
@@ -125,6 +126,9 @@ data class TileEnv(
     /** Edit mode: Void widgets show (dimmed) so they can be moved, and widgets get resize handles. */
     val editing: Boolean = false,
     val reduceMotion: Boolean = false,
+    /** Smart Groups by id, for Smart Folders (design §5.10); already only visible apps. */
+    val groups: Map<String, AppGroup> = emptyMap(),
+    val openSmartFolder: (SmartFolderItem) -> Unit = {},
     /** Edit mode: resizes a grid widget to a new span in sub-units. */
     val onResize: ((itemId: String, spanX: Int, spanY: Int) -> Unit)? = null,
     /** A stack drawn without its hidden members reports the member it now shows by id, so the index maps back. */
@@ -165,7 +169,8 @@ fun TileEnv.stateOf(item: Item): TileState = when (item) {
     is FolderItem -> if (item.children.isNotEmpty() && item.children.all { stateOf(it) == TileState.Hidden }) TileState.Hidden else TileState.Normal
     // An AppWidget of a locked Private Space is hidden like its apps; a paused profile's widget is dimmed.
     is AppWidgetItem -> tileState(item.userSerial, hasEntry = true, unavailableUsers, profiles)
-    is SmartFolderItem -> TileState.Normal // M3c Task 8
+    // Never hidden: a removed group still shows, so it can be removed.
+    is SmartFolderItem -> TileState.Normal
     is TileItem -> TileState.Normal
     is StackItem -> if (item.members.isNotEmpty() && item.members.all { stateOf(it) == TileState.Hidden }) TileState.Hidden else TileState.Normal
 }
@@ -245,7 +250,20 @@ private fun ItemTileContent(item: Item, env: TileEnv, iconSize: Dp, showLabel: B
         // On the grid widgets are drawn at their span by WidgetCell; as an icon-sized tile (the drag ghost) a
         // plain glass plate stands in, so an AppWidget is never inflated twice.
         is AppWidgetItem, is TileItem, is StackItem -> WidgetGhost(item, modifier)
-        is SmartFolderItem -> WidgetGhost(item, modifier) // M3c Task 8 draws the real tile
+        is SmartFolderItem -> {
+            val group = env.groups[item.groupId]
+            val members = env.smartMembers(item)
+            AppIcon(
+                id = item.id, label = group?.name ?: GROUP_REMOVED, available = true, showLabel = showLabel, index = index, iconSize = iconSize, modifier = modifier,
+                announce = members.size.let { n -> "smart folder, $n ${if (n == 1) "app" else "apps"}" },
+                alreadyShown = item.id in env.shownTiles, onShown = { env.shownTiles += item.id },
+                swipeUp = null, showSwipeMark = false,
+                badgeCount = env.badgeCountOf(item), badgeStyle = env.badgeStyle,
+                onTap = { env.openSmartFolder(item) }, onSwipeUp = {},
+                onLongClick = onLongClick,
+                icon = { SmartFolderGlyph(members, group?.members?.any { it.auto } == true, iconSize, env) },
+            )
+        }
     }
 }
 
@@ -271,8 +289,13 @@ fun TileEnv.badgeCountOf(item: Item): Int = when (item) {
     is AppItem -> badges[BadgeCounts.key(item.app.packageName, item.app.userSerial)] ?: 0
     is ShortcutItem -> badges[BadgeCounts.key(item.packageName, item.userSerial)] ?: 0
     is FolderItem -> visibleChildren(item).sumOf { badgeCountOf(it) }
-    is AppWidgetItem, is TileItem, is StackItem, is SmartFolderItem -> 0
+    is SmartFolderItem -> smartMembers(item).sumOf { badges[BadgeCounts.key(it.packageName, it.userSerial)] ?: 0 }
+    is AppWidgetItem, is TileItem, is StackItem -> 0
 }
+
+/** The apps a Smart Folder shows now: its group's members, minus apps hidden since the group was built. */
+fun TileEnv.smartMembers(item: SmartFolderItem): List<AppKey> =
+    groups[item.groupId]?.members?.map { it.entry.key }?.filter { tileState(it.userSerial, it in apps, unavailableUsers, profiles) == TileState.Normal }.orEmpty()
 
 private fun runAction(action: ItemAction?, item: Item, env: TileEnv, bounds: android.graphics.Rect?) {
     when (action) {
@@ -418,6 +441,27 @@ fun AppImage(key: AppKey, size: Dp, icons: IconProvider) {
     }
     Box(Modifier.size(size)) {
         bitmap?.let { Image(it, contentDescription = null, modifier = Modifier.size(size)) }
+    }
+}
+
+/** What a Smart Folder whose group was deleted says, on its tile and in its sheet. */
+internal const val GROUP_REMOVED = "Group removed"
+
+/** A folder glyph of the first four members, with a small accent dot while membership is inferred ("auto"). */
+@Composable
+private fun SmartFolderGlyph(members: List<AppKey>, auto: Boolean, size: Dp, env: TileEnv) {
+    val tokens = LocalTokens.current
+    val mini = size * 0.36f
+    Box(
+        Modifier.size(size).background(tokens.glass.copy(alpha = tokens.glassAlpha), RoundedCornerShape(size * 0.28f)).padding(size * 0.1f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(size * 0.04f)) {
+            members.take(4).chunked(2).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(size * 0.04f)) { row.forEach { AppImage(it, mini, env.icons) } }
+            }
+        }
+        if (auto) Box(Modifier.align(Alignment.TopEnd).size(size * 0.12f).background(tokens.accent, CircleShape))
     }
 }
 

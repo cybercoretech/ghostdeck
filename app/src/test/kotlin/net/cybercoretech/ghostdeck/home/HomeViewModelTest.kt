@@ -130,6 +130,15 @@ class HomeViewModelTest {
         assertEquals("Mine", reloaded.rules.single().name)
     }
 
+    @Test fun putGroupOnHomeAddsASmartFolder() {
+        val vm = vm()
+        vm.putGroupOnHome("social")
+        val folder = vm.state.value.layout.pages.flatMap { it.placed }.map { it.item }
+            .filterIsInstance<net.cybercoretech.ghostdeck.model.SmartFolderItem>().single()
+        assertEquals("social", folder.groupId)
+        assertEquals(vm.state.value.layout, saved())
+    }
+
     @Test fun resizeGridMovesOverflowAndPersists() {
         seed(Layout(pages = listOf(Page(listOf(Placed(AppItem("a", maps), cell(4, 5)))))))
         val vm = vm()

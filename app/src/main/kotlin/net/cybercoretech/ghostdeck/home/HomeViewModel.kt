@@ -36,6 +36,8 @@ import net.cybercoretech.ghostdeck.model.migrateBadgeStyle
 import net.cybercoretech.ghostdeck.model.migrateIconStyle
 import net.cybercoretech.ghostdeck.model.place
 import net.cybercoretech.ghostdeck.model.SmartGroups
+import net.cybercoretech.ghostdeck.model.SmartFolderItem
+import net.cybercoretech.ghostdeck.model.ItemIds
 import net.cybercoretech.ghostdeck.platform.DefaultAppsResolver
 import net.cybercoretech.ghostdeck.widgets.host.WidgetHostOps
 import net.cybercoretech.ghostdeck.widgets.host.deleteOrphans
@@ -180,6 +182,12 @@ class HomeViewModel(
             val current = config ?: return@launch
             publish(current.copy(prefs = f(current.prefs)), null, save = true)
         }
+    }
+
+    /** A Smart Folder for [groupId] at the first free cell; a full home gets a new page, as Add to home does. */
+    fun putGroupOnHome(groupId: String) = updateLayout { l ->
+        val (page, cell) = l.firstFreeCell()
+        (l.place(SmartFolderItem(ItemIds.new(), groupId), page, cell) as? LayoutResult.Ok)?.layout ?: l
     }
 
     /** Smart Groups choices (design §5.10): applied to the current config and saved, like [updatePrefs]. */
