@@ -101,6 +101,15 @@ class InstallSnackbarTest {
         assertTrue(got.toString(), got.isEmpty())
     }
 
+    @Test fun aReinstallAfterAnUninstallIsAnInstallAgain() {
+        // Removed packages stayed "seen", so uninstall + install in one session showed nothing.
+        vm()
+        install(signal)
+        catalog.flow.tryEmit(CatalogEvent.PackageRemoved(0, signal.packageName))
+        install(signal)
+        assertEquals(2, got.size)
+    }
+
     @Test fun anUpsertBeforeTheUsersFirstSnapshotIsNotAnInstall() {
         vm()
         catalog.flow.tryEmit(CatalogEvent.PackageUpserted(10, "org.work", listOf(AppEntry(AppKey("org.work", "M", 10), "Work", ProfileKind.WORK))))
