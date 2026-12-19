@@ -33,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -481,6 +482,7 @@ fun HomeScreen(
                 }
                 val recent = remember(barDeps, barApps) { barDeps.engine.recent(barDeps.context(), state.layout.grid.cols) }
                 val recentQueries = remember(barDeps) { barDeps.recentQueries() }
+                val barGroups by barDeps.groups.collectAsState()
                 // What the bar searches changed under it (a contacts grant): the same text, searched again.
                 LaunchedEffect(barDeps) { barDeps.refreshes.collect { barState.onQuery(barState.query) } }
                 CommandBar(
@@ -511,6 +513,8 @@ fun HomeScreen(
                     backEnabled = menu == null && whyResult == null,
                     initialText = barInitial,
                     recentQueries = recentQueries,
+                    groups = barGroups,
+                    usageAccessOn = remember(barDeps) { barDeps.usageAccessOn() },
                 )
             }
             state.loadIssue?.let { LoadIssueBanner(it, onDismissIssue, Modifier.align(Alignment.TopCenter)) }

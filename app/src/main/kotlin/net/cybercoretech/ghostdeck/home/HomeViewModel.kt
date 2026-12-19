@@ -148,7 +148,7 @@ class HomeViewModel(
         }
         _state.update {
             it.copy(
-                layout = next.activeDeck().layout, prefs = next.prefs, loaded = true, badges = gated(next.prefs.badgeStyle.isOn, badgeCounts.value), loadIssue = problem ?: it.loadIssue,
+                layout = next.activeDeck().layout, prefs = next.prefs, groups = next.groups, loaded = true, badges = gated(next.prefs.badgeStyle.isOn, badgeCounts.value), loadIssue = problem ?: it.loadIssue,
                 apps = catalogState.entries, unavailableUsers = catalogState.unavailableUsers, profiles = catalogState.profiles,
             )
         }

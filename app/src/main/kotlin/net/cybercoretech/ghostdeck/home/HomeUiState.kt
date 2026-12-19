@@ -5,6 +5,7 @@ import net.cybercoretech.ghostdeck.catalog.ProfileKind
 import net.cybercoretech.ghostdeck.model.AppKey
 import net.cybercoretech.ghostdeck.model.Layout
 import net.cybercoretech.ghostdeck.model.Prefs
+import net.cybercoretech.ghostdeck.model.SmartGroups
 
 /** [apps] holds every known entry, including those of unavailable profiles (kept for their labels). */
 data class HomeUiState(
@@ -20,4 +21,6 @@ data class HomeUiState(
     val loaded: Boolean = false,
     /** Kind of every profile a catalog snapshot has arrived for. A user missing here has not been read yet. */
     val profiles: Map<Long, ProfileKind> = emptyMap(),
+    /** Smart Groups choices from the config (design §5.10). */
+    val groups: SmartGroups = SmartGroups(),
 )

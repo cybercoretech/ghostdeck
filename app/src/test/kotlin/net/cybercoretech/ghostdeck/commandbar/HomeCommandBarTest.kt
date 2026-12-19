@@ -260,4 +260,31 @@ class HomeCommandBarTest {
 
     private fun firstRowSays(start: String) = rule.onAllNodesWithTag("command-result-0").fetchSemanticsNodes()
         .any { n -> n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.startsWith(start) } }
+
+    @Test fun groupsFromDepsShowInTheBar() {
+        val entry = apps.values.first()
+        val groups = kotlinx.coroutines.flow.MutableStateFlow(listOf(
+            net.cybercoretech.ghostdeck.search.AppGroup(
+                "social", "Social", net.cybercoretech.ghostdeck.search.GroupKind.PURPOSE,
+                listOf(net.cybercoretech.ghostdeck.search.GroupMember(entry, auto = true)),
+            ),
+        ))
+        show(
+            commandBar = CommandBarDeps(
+                engine = SearchEngine().apply { index(apps.values.toList(), emptyList()) },
+                context = { SearchContext(0, webSearchAvailable = false) },
+                run = { _, _ -> true },
+                refreshShortcuts = {},
+                groups = groups,
+                usageAccessOn = { true },
+            ),
+        )
+        openBar()
+        rule.onNodeWithTag("apps-toggle-groups").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("group-header-social").assertExists()
+        rule.runOnUiThread { groups.value = emptyList() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("group-header-social").assertDoesNotExist()
+    }
 }

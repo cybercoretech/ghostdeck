@@ -4,7 +4,10 @@ import android.graphics.Rect
 import net.cybercoretech.ghostdeck.model.Action
 import net.cybercoretech.ghostdeck.search.SearchContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import net.cybercoretech.ghostdeck.search.AppGroup
 import net.cybercoretech.ghostdeck.search.SearchEngine
 import net.cybercoretech.ghostdeck.search.SearchResult
 
@@ -25,4 +28,8 @@ class CommandBarDeps(
     val allowContacts: () -> Unit = {},
     /** Each emission re-runs the open bar's query: what it searches changed under it (a contacts grant). */
     val refreshes: Flow<Unit> = emptyFlow(),
+    /** Smart Groups for the GROUPS view, re-grouped off the main thread on package or signal changes. */
+    val groups: StateFlow<List<AppGroup>> = MutableStateFlow(emptyList()),
+    /** Usage Access is on and allowed: BY USE then covers every app's use, not just launches through Ghostdeck. */
+    val usageAccessOn: () -> Boolean = { false },
 )

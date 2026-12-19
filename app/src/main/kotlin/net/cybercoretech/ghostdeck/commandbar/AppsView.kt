@@ -68,6 +68,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import net.cybercoretech.ghostdeck.badges.BadgeCounts
 import net.cybercoretech.ghostdeck.catalog.AppEntry
+import net.cybercoretech.ghostdeck.search.AppGroup
 import net.cybercoretech.ghostdeck.catalog.ProfileKind
 import net.cybercoretech.ghostdeck.home.AppImage
 import net.cybercoretech.ghostdeck.home.NotificationBadge
@@ -169,11 +170,17 @@ fun AppsView(
     onPullDown: () -> Unit,
     modifier: Modifier = Modifier,
     header: LazyGridScope.() -> Unit = {},
+    /** Non-null: the GROUPS view (design §5.10) replaces the A-Z rows and the letter strip. */
+    groups: List<AppGroup>? = null,
+    usageAccessOn: Boolean = false,
+    groupCallbacks: GroupCallbacks = GroupCallbacks(),
 ) {
     val tokens = LocalTokens.current
     val shown = remember(apps, hidden) { apps.filter { it.key !in hidden } }
     val rows = remember(shown) { drawerRows(shown, "") }
     val gridState = rememberLazyGridState()
+    // Collapsed group headers, for the session; BY USE starts collapsed.
+    var collapsed by rememberSaveable { mutableStateOf(setOf(BY_USE)) }
     // A downward drag past the top of the grid pulls down (the drawer and the bar close on it).
     val closeThreshold = with(LocalDensity.current) { SWIPE_CLOSE.toPx() }
     val pulledDown = remember { floatArrayOf(0f) }
@@ -223,7 +230,9 @@ fun AppsView(
             modifier = Modifier.fillMaxSize().testTag("drawer-grid"),
         ) {
             header()
-            rows.forEach { row ->
+            if (groups != null) {
+                groupItems(groups, collapsed, { id -> collapsed = if (id in collapsed) collapsed - id else collapsed + id }, usageAccessOn, env, onLaunch, groupCallbacks)
+            } else rows.forEach { row ->
                 when (row) {
                     is DrawerRow.Header -> item(key = "header-${row.letter}", span = { GridItemSpan(maxLineSpan) }) {
                         DrawerHeader(row.letter)
@@ -235,7 +244,7 @@ fun AppsView(
             }
         }
         var scrubLetter by remember { mutableStateOf<String?>(null) }
-        LetterStrip(
+        if (groups == null) LetterStrip(
             Modifier.align(Alignment.CenterEnd),
             rows = rows,
             gridState = gridState,
@@ -340,19 +349,28 @@ private fun DrawerHeader(letter: String) {
 }
 
 @Composable
-internal fun DrawerAppTile(entry: AppEntry, env: TileEnv, onLaunch: (AppEntry, Rect?) -> Unit, onLongPress: (AppEntry) -> Unit) {
+internal fun DrawerAppTile(
+    entry: AppEntry,
+    env: TileEnv,
+    onLaunch: (AppEntry, Rect?) -> Unit,
+    onLongPress: (AppEntry) -> Unit,
+    /** The GROUPS view passes its own tile tag (an app can sit in two groups) and "in Social (auto)". */
+    tileTag: String? = null,
+    extraTalkBack: String? = null,
+) {
     val tokens = LocalTokens.current
     val tag = "${entry.key.packageName}-${entry.key.userSerial}"
+    val nodeTag = tileTag ?: "drawer-app-$tag"
     val count = env.badges[BadgeCounts.key(entry.key.packageName, entry.key.userSerial)] ?: 0
     var bounds: Rect? by remember { mutableStateOf(null) }
     Column(
         Modifier.fillMaxWidth().heightIn(min = TILE_MIN_HEIGHT)
-            .testTag("drawer-app-$tag")
+            .testTag(nodeTag)
             .onGloballyPositioned {
                 bounds = it.boundsInWindow().let { r -> Rect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt()) }
             }
             .combinedClickable(onClick = { onLaunch(entry, bounds) }, onLongClick = { onLongPress(entry) })
-            .semantics(mergeDescendants = true) { contentDescription = drawerTalkBack(entry, env.badgeStyle, count) }
+            .semantics(mergeDescendants = true) { contentDescription = drawerTalkBack(entry, env.badgeStyle, count).let { d -> extraTalkBack?.let { "$d, $it" } ?: d } }
             .padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
