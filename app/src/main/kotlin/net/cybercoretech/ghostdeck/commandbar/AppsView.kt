@@ -342,7 +342,7 @@ private fun DrawerHeader(letter: String) {
 }
 
 @Composable
-private fun DrawerAppTile(entry: AppEntry, env: TileEnv, onLaunch: (AppEntry, Rect?) -> Unit, onLongPress: (AppEntry) -> Unit) {
+internal fun DrawerAppTile(entry: AppEntry, env: TileEnv, onLaunch: (AppEntry, Rect?) -> Unit, onLongPress: (AppEntry) -> Unit) {
     val tokens = LocalTokens.current
     val tag = "${entry.key.packageName}-${entry.key.userSerial}"
     val count = env.badges[BadgeCounts.key(entry.key.packageName, entry.key.userSerial)] ?: 0

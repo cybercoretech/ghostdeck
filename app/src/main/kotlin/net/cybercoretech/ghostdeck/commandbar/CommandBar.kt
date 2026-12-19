@@ -1,0 +1,243 @@
+package net.cybercoretech.ghostdeck.commandbar
+
+import android.graphics.Rect
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import net.cybercoretech.ghostdeck.catalog.AppEntry
+import net.cybercoretech.ghostdeck.home.TileEnv
+import net.cybercoretech.ghostdeck.home.edit.MIN_TOUCH
+import net.cybercoretech.ghostdeck.model.AppKey
+import net.cybercoretech.ghostdeck.model.GridSize
+import net.cybercoretech.ghostdeck.model.OpenApp
+import net.cybercoretech.ghostdeck.search.ResultKind
+import net.cybercoretech.ghostdeck.search.SearchResult
+import net.cybercoretech.ghostdeck.ui.theme.GhostdeckFonts
+import net.cybercoretech.ghostdeck.ui.theme.LocalTokens
+
+/** The Terminal Ghost panel's opacity (parent spec §2b.1). */
+private const val PANEL_ALPHA = 0.92f
+/** How long typing must pause before TalkBack hears the result count. */
+private const val ANNOUNCE_DELAY_MS = 300L
+
+/** An app tile in the apps view or Recent, as a result row would run it. */
+internal fun appResult(entry: AppEntry) = SearchResult(
+    id = "app:${entry.key.packageName}/${entry.key.className}/${entry.key.userSerial}",
+    title = entry.label, subtitle = null, kind = ResultKind.APP, action = OpenApp(entry.key), app = entry,
+    score = 1.0, reasons = emptyList(),
+)
+
+/**
+ * The Command Bar (design §5.8): the input at the bottom, by the thumb; above it Recent + the A-Z apps view
+ * while nothing is typed (or `apps`), otherwise the results with the best one nearest the input.
+ * Enter or Go runs the selected row, ↑/↓ move, Tab or → accepts the hint, Esc and Back close.
+ */
+@Composable
+fun CommandBar(
+    state: CommandBarState,
+    apps: List<AppEntry>,
+    hidden: Set<AppKey>,
+    recent: List<AppEntry>,
+    env: TileEnv,
+    grid: GridSize,
+    onRun: (SearchResult, Rect?) -> Unit,
+    onLongPressApp: (AppEntry) -> Unit,
+    onClose: () -> Unit,
+    backEnabled: Boolean = true,
+    initialText: String = "",
+) {
+    val tokens = LocalTokens.current
+    BackHandler(enabled = backEnabled) { onClose() }
+    LaunchedEffect(Unit) { if (initialText.isNotEmpty()) state.onQuery(initialText) }
+    val runSelected: () -> Unit = { state.results.getOrNull(state.selected)?.let { onRun(it, null) } }
+    Box(
+        Modifier.fillMaxSize().testTag("command-bar")
+            .background(tokens.glass.copy(alpha = PANEL_ALPHA)),
+    ) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(12.dp)) {
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                if (state.showsAppsView) {
+                    AppsView(
+                        apps, hidden, env, grid,
+                        onLaunch = { entry, bounds -> onRun(appResult(entry), bounds) },
+                        onLongPress = onLongPressApp,
+                        onPullDown = onClose,
+                        modifier = Modifier.fillMaxSize(),
+                        header = {
+                            val shown = recent.filter { it.key !in hidden }.take(grid.cols)
+                            if (shown.isNotEmpty()) {
+                                item(key = "label-recent", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("RECENT") }
+                                item(key = "recent", span = { GridItemSpan(maxLineSpan) }) {
+                                    Row(Modifier.fillMaxWidth().testTag("command-recent")) {
+                                        shown.forEach { entry ->
+                                            Box(Modifier.weight(1f)) {
+                                                DrawerAppTile(entry, env, { e, b -> onRun(appResult(e), b) }, onLongPressApp)
+                                            }
+                                        }
+                                        repeat(grid.cols - shown.size) { Box(Modifier.weight(1f)) }
+                                    }
+                                }
+                                item(key = "label-all", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("ALL APPS") }
+                            }
+                        },
+                    )
+                } else {
+                    LazyColumn(Modifier.fillMaxSize().testTag("command-results"), reverseLayout = true) {
+                        itemsIndexed(state.results, key = { _, r -> r.id }) { index, r ->
+                            ResultRow(
+                                r, index, selected = index == state.selected,
+                                onRun = { onRun(r, null) },
+                                onLongPress = { r.app?.let(onLongPressApp) },
+                            )
+                        }
+                    }
+                }
+            }
+            ResultCount(state)
+            Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.accent))
+            CommandInput(state, runSelected, onClose)
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    val tokens = LocalTokens.current
+    Text(
+        "❯ $text", Modifier.padding(start = 4.dp, top = 10.dp, bottom = 4.dp),
+        color = tokens.muted, fontFamily = GhostdeckFonts.mono, fontSize = 11.sp,
+    )
+}
+
+/** A polite live region: "3 results", once typing pauses. Invisible; only TalkBack reads it. */
+@Composable
+private fun ResultCount(state: CommandBarState) {
+    var spoken by remember { mutableStateOf("") }
+    LaunchedEffect(state.results, state.showsAppsView) {
+        delay(ANNOUNCE_DELAY_MS)
+        spoken = if (state.showsAppsView) "" else "${state.results.size} results"
+    }
+    Box(
+        Modifier.size(1.dp).alpha(0f).testTag("command-count")
+            .semantics { liveRegion = LiveRegionMode.Polite; contentDescription = spoken },
+    )
+}
+
+@Composable
+private fun CommandInput(state: CommandBarState, runSelected: () -> Unit, onClose: () -> Unit) {
+    val tokens = LocalTokens.current
+    val focus = remember { FocusRequester() }
+    var field by remember { mutableStateOf(TextFieldValue(state.query, TextRange(state.query.length))) }
+    // Text set from outside (the hint, a typed key from home) moves the caret to the end.
+    if (field.text != state.query) field = TextFieldValue(state.query, TextRange(state.query.length))
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val style = TextStyle(color = tokens.text, fontFamily = GhostdeckFonts.mono, fontSize = 16.sp)
+    Row(Modifier.fillMaxWidth().heightIn(min = MIN_TOUCH).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("❯ ", Modifier.clearAndSetSemantics {}, color = tokens.accent, fontFamily = GhostdeckFonts.mono, fontSize = 16.sp)
+        BasicTextField(
+            value = field,
+            onValueChange = { field = it; if (it.text != state.query) state.onQuery(it.text) },
+            singleLine = true,
+            textStyle = style,
+            cursorBrush = SolidColor(tokens.accent),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { runSelected() }),
+            modifier = Modifier.weight(1f).heightIn(min = MIN_TOUCH).focusRequester(focus).testTag("command-input")
+                .semantics { contentDescription = "Command bar" }
+                .onPreviewKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (e.key) {
+                        Key.Enter, Key.NumPadEnter -> { runSelected(); true }
+                        // The best result sits at the bottom: up goes to the next one.
+                        Key.DirectionUp -> { state.move(1); true }
+                        Key.DirectionDown -> { state.move(-1); true }
+                        Key.Tab -> { if (state.hint != null) state.acceptHint(); true }
+                        Key.DirectionRight -> if (state.hint != null && field.selection.end == field.text.length) { state.acceptHint(); true } else false
+                        Key.Escape -> { onClose(); true }
+                        else -> false
+                    }
+                },
+            decorationBox = { inner ->
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                    state.hint?.let { hint ->
+                        // The typed text, invisible, then the hint in muted mono: it lines up after the caret.
+                        Text(
+                            buildAnnotatedString {
+                                withStyle(SpanStyle(color = Color.Transparent)) { append(state.query) }
+                                withStyle(SpanStyle(color = tokens.muted)) { append(hint) }
+                            },
+                            Modifier.testTag("command-hint").clearAndSetSemantics {},
+                            style = style,
+                        )
+                    }
+                    if (state.query.isEmpty()) {
+                        Text("Search apps, type a sum, timer 10m…", Modifier.clearAndSetSemantics {}, style = style.copy(color = tokens.muted))
+                    }
+                    inner()
+                }
+            },
+        )
+        if (state.query.isNotEmpty()) {
+            Box(
+                Modifier.size(MIN_TOUCH).testTag("command-clear").clickable { state.onQuery("") }
+                    .semantics { contentDescription = "Clear" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("×", Modifier.clearAndSetSemantics {}, color = tokens.muted, fontFamily = GhostdeckFonts.mono, fontSize = 20.sp)
+            }
+        }
+    }
+}
