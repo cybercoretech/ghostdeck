@@ -185,6 +185,20 @@ class HomeCommandBarTest {
         rule.onNodeWithTag("why-this").assertIsDisplayed()
     }
 
+    @Test fun homePressClosesWhyThisToo() {
+        show(commandBar = deps())
+        openBar()
+        type("sig")
+        rule.onNodeWithTag("command-result-0").performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("menu-why").performClick()
+        rule.waitForIdle()
+        rule.runOnUiThread { homePresses.tryEmit(Unit) }
+        rule.waitForIdle()
+        rule.onAllNodesWithTag("why-this").assertCountEquals(0)
+        rule.onAllNodesWithTag("command-bar").assertCountEquals(0)
+    }
+
     @Test fun allowContactsRowAsksForAccessAndKeepsTheBar() {
         show(commandBar = deps())
         openBar()

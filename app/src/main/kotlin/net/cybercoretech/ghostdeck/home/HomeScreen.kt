@@ -325,6 +325,7 @@ fun HomeScreen(
             homePresses.collect {
                 openFolderId = null
                 menu = null
+                whyResult = null
                 showPicker = false
                 showWidgetPicker = false
                 panelOpen = false
