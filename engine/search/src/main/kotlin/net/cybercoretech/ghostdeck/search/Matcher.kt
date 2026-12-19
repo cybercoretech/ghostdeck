@@ -1,7 +1,7 @@
 package net.cybercoretech.ghostdeck.search
 
 /** How a query matched a label, best first. */
-enum class MatchKind { EXACT, PREFIX, WORD_PREFIX, INITIALS, SUBSEQUENCE, TYPO }
+enum class MatchKind { EXACT, PREFIX, WORD_PREFIX, INITIALS, SUBSEQUENCE, TYPO, LEXICON }
 
 /**
  * A match of a query against a label or one of its aliases. [quality] is in (0, 1] and stays inside its
