@@ -115,6 +115,7 @@ import net.cybercoretech.ghostdeck.model.Layout
 import net.cybercoretech.ghostdeck.model.LayoutResult
 import net.cybercoretech.ghostdeck.model.Page
 import net.cybercoretech.ghostdeck.model.ShortcutItem
+import net.cybercoretech.ghostdeck.model.SmartFolderItem
 import net.cybercoretech.ghostdeck.model.StackItem
 import net.cybercoretech.ghostdeck.model.TileItem
 import net.cybercoretech.ghostdeck.model.addPage
@@ -680,12 +681,13 @@ private fun ItemMenuHost(
         is AppItem -> item.app
         is ShortcutItem -> item.ownerKey(state.apps)
         // Widgets have no app shortcuts to look up.
-        is FolderItem, is AppWidgetItem, is TileItem, is StackItem -> null
+        is FolderItem, is AppWidgetItem, is TileItem, is StackItem, is SmartFolderItem -> null
     }
     val title = when (item) {
         is AppItem -> item.customLabel ?: state.apps[item.app]?.label ?: item.app.packageName.substringAfterLast('.')
         is ShortcutItem -> item.label
         is FolderItem -> item.name
+        is SmartFolderItem -> "Smart folder" // M3c Task 8
         is AppWidgetItem, is TileItem, is StackItem -> widgetTitle(item, state.apps)
     }
     val shortcuts by produceState(emptyList<AppShortcut>(), item.id) {

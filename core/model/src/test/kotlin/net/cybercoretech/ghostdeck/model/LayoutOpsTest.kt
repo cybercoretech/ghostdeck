@@ -199,6 +199,19 @@ class LayoutOpsTest {
         assertTrue(r.place(app("x"), 0, cell(2, 2)) is Ok)
     }
 
+    @Test fun smartFolderCannotGoIntoAFolder() {
+        var l = ok(Layout().place(SmartFolderItem("sf", "social"), 0, cell(0, 0)))
+        l = ok(l.place(FolderItem("f", "F", listOf(app("c"), app("d"))), 0, cell(1, 0)))
+        assertEquals(Err(NestedFolder), l.move("sf", Target.IntoFolder("f")))
+    }
+
+    @Test fun smartFolderCannotMakeAFolder() {
+        var l = ok(Layout().place(SmartFolderItem("sf", "social"), 0, cell(0, 0)))
+        l = ok(l.place(app("c"), 0, cell(1, 0)))
+        assertEquals(Err(NestedFolder), l.createFolder("sf", "c"))
+        assertEquals(Err(InvalidTarget), l.createFolder("c", "sf"))
+    }
+
     @Test fun createFolderRejectsFolders() {
         var l = ok(Layout().place(FolderItem("f", "F", listOf(app("a"), app("b"))), 0, cell(0, 0)))
         l = ok(l.place(app("c"), 0, cell(1, 0)))

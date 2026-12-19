@@ -74,6 +74,7 @@ import net.cybercoretech.ghostdeck.model.ItemAction
 import net.cybercoretech.ghostdeck.model.LaunchApp
 import net.cybercoretech.ghostdeck.model.LaunchShortcut
 import net.cybercoretech.ghostdeck.model.ShortcutItem
+import net.cybercoretech.ghostdeck.model.SmartFolderItem
 import net.cybercoretech.ghostdeck.model.StackItem
 import net.cybercoretech.ghostdeck.model.TileItem
 import net.cybercoretech.ghostdeck.model.ShowShortcuts
@@ -164,6 +165,7 @@ fun TileEnv.stateOf(item: Item): TileState = when (item) {
     is FolderItem -> if (item.children.isNotEmpty() && item.children.all { stateOf(it) == TileState.Hidden }) TileState.Hidden else TileState.Normal
     // An AppWidget of a locked Private Space is hidden like its apps; a paused profile's widget is dimmed.
     is AppWidgetItem -> tileState(item.userSerial, hasEntry = true, unavailableUsers, profiles)
+    is SmartFolderItem -> TileState.Normal // M3c Task 8
     is TileItem -> TileState.Normal
     is StackItem -> if (item.members.isNotEmpty() && item.members.all { stateOf(it) == TileState.Hidden }) TileState.Hidden else TileState.Normal
 }
@@ -243,6 +245,7 @@ private fun ItemTileContent(item: Item, env: TileEnv, iconSize: Dp, showLabel: B
         // On the grid widgets are drawn at their span by WidgetCell; as an icon-sized tile (the drag ghost) a
         // plain glass plate stands in, so an AppWidget is never inflated twice.
         is AppWidgetItem, is TileItem, is StackItem -> WidgetGhost(item, modifier)
+        is SmartFolderItem -> WidgetGhost(item, modifier) // M3c Task 8 draws the real tile
     }
 }
 
@@ -268,7 +271,7 @@ fun TileEnv.badgeCountOf(item: Item): Int = when (item) {
     is AppItem -> badges[BadgeCounts.key(item.app.packageName, item.app.userSerial)] ?: 0
     is ShortcutItem -> badges[BadgeCounts.key(item.packageName, item.userSerial)] ?: 0
     is FolderItem -> visibleChildren(item).sumOf { badgeCountOf(it) }
-    is AppWidgetItem, is TileItem, is StackItem -> 0
+    is AppWidgetItem, is TileItem, is StackItem, is SmartFolderItem -> 0
 }
 
 private fun runAction(action: ItemAction?, item: Item, env: TileEnv, bounds: android.graphics.Rect?) {
@@ -433,7 +436,7 @@ private fun FolderGlyph(folder: FolderItem, size: Dp, env: TileEnv) {
                         val key = when (child) {
                             is AppItem -> child.app
                             is ShortcutItem -> child.ownerKey(env.apps)
-                            is FolderItem, is AppWidgetItem, is TileItem, is StackItem -> null
+                            is FolderItem, is AppWidgetItem, is TileItem, is StackItem, is SmartFolderItem -> null
                         }
                         if (key != null) AppImage(key, mini, env.icons) else Spacer(Modifier.size(mini))
                     }

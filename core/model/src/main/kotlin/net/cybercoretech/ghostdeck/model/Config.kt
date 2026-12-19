@@ -56,6 +56,8 @@ data class Prefs(
     val searchUsageAccess: Boolean = false,
     /** A search pill above the dock that opens the Command Bar. */
     val dockSearchPill: Boolean = false,
+    /** Terminal Ghost textures: `on`, `subtle` or `off` (parent §2b.6). */
+    val textures: String = "subtle",
 )
 
 /** M1 had only a badges on/off flag: moves it to the [BadgeStyle.DOT] style it meant, once, and clears the flag. */
@@ -78,6 +80,8 @@ data class GhostdeckConfig(
     val decks: List<Deck>,
     val activeDeckId: String,
     val prefs: Prefs = Prefs(),
+    /** Smart Groups choices (design §5.10): user choices, so exported with the config. */
+    val groups: SmartGroups = SmartGroups(),
 )
 
 /** The deck named by [GhostdeckConfig.activeDeckId]; falls back to the first deck so a bad id can never crash home. */
@@ -97,6 +101,7 @@ fun GhostdeckConfig.validationError(): String? {
         if (dockItems.any { it.isWidget }) return "widget in the dock of deck '${deck.id}'"
         for (item in top + dockItems) {
             if (item is FolderItem && item.children.any { it.isWidget }) return "widget inside folder '${item.id}'"
+            if (item is FolderItem && item.children.any { it is SmartFolderItem }) return "smart folder inside folder '${item.id}'"
             if (item is StackItem) {
                 if (item.members.size < 2) return "stack '${item.id}' has fewer than 2 members"
                 if (item.members.any { it !is AppWidgetItem && it !is TileItem }) return "stack '${item.id}' has a non-widget member"

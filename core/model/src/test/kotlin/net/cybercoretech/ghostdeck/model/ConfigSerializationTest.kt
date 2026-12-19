@@ -161,4 +161,23 @@ class ConfigSerializationTest {
         val on = p.copy(iconStyle = "spectral", leftPanel = true)
         assertEquals(on, GhostdeckJson.decodeFromString<Prefs>(GhostdeckJson.encodeToString(on)))
     }
+
+    @Test fun m3bConfigLoadsWithEmptyGroups() {
+        val m3b = """{"schema":1,"decks":[{"id":"d","name":"D","icon":"h","layout":{}}],"activeDeckId":"d",
+            "prefs":{"searchLearning":true,"dockSearchPill":false}}"""
+        val cfg = GhostdeckJson.decodeFromString<GhostdeckConfig>(m3b)
+        assertEquals(SmartGroups(), cfg.groups)
+        assertEquals("subtle", cfg.prefs.textures)
+    }
+
+    @Test fun smartFolderRoundTrips() {
+        val layout = Layout(pages = listOf(Page(listOf(Placed(SmartFolderItem("sf", "social"), Cell(0, 0))))))
+        val cfg = GhostdeckConfig(
+            decks = listOf(Deck("d", "D", "h", null, layout)), activeDeckId = "d",
+            groups = SmartGroups().addRule("Mine", "package^=org.", "r1").pin("social", AppKey("p", "c", 0)),
+        )
+        val text = GhostdeckJson.encodeToString(GhostdeckConfig.serializer(), cfg)
+        assertTrue(text, text.contains("\"smartFolder\""))
+        assertEquals(cfg, GhostdeckJson.decodeFromString<GhostdeckConfig>(text))
+    }
 }
