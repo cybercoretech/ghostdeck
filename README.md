@@ -2,9 +2,17 @@
 
 **A privacy-first Android launcher that rearranges itself for where you are, works as a power tool, and never phones home.**
 
-> 🚧 **Status: M0, M1 and M2 are merged on `main`, plus folders, pages, badges, wallpaper and the app drawer. M3a (the search engine and the Command Bar) is in review; M3b (smarter search) and M3c (groups and handoff) follow.** What's on `main`: M1's home core plus universal widgets - Ghostdeck tiles (Clock, Next alarm, Battery, Quick note, Next event, System) and Android AppWidgets in one grid, manual stacks you cycle with a swipe, Void surfacing with reasons, the Haunt animation, the left panel (off by default), Spectral Glass icons and tiles, and one widget picker with search. This branch adds the Command Bar: swipe up and type to find apps, shortcuts and settings, do sums and conversions, or hand a timer, alarm or web search to the app that does it, all on the device. There's also folder rename and moving apps out of a folder, explicit add and remove page, notification badge styles (Off, Dot, Numbers with "99+" counts), a wallpaper chooser that opens the system file picker so it can reach any folder, the A-Z app drawer, and every launcher app showing up in the catalog. 404 app unit tests pass (620 across all modules), and the widget smoke test runs on a real device. Context Decks and plugins come in later milestones, and there's no release APK yet.
+> 🚧 **Status: M0, M1, M2 and M3a (the search engine and the Command Bar) are merged on `main`, plus folders, pages, badges, wallpaper and the app drawer. M3b (smarter search) is in review; M3c (groups and handoff) follows.** What's on `main`: M1's home core plus universal widgets - Ghostdeck tiles (Clock, Next alarm, Battery, Quick note, Next event, System) and Android AppWidgets in one grid, manual stacks you cycle with a swipe, Void surfacing with reasons, the Haunt animation, the left panel (off by default), Spectral Glass icons and tiles, and one widget picker with search. The Command Bar finds apps, shortcuts and settings, does sums and conversions, and hands a timer, alarm or web search to the app that does it, all on the device; this branch makes it smarter (below). There's also folder rename and moving apps out of a folder, explicit add and remove page, notification badge styles (Off, Dot, Numbers with "99+" counts), a wallpaper chooser that opens the system file picker so it can reach any folder, the A-Z app drawer, and every launcher app showing up in the catalog. 444 app unit tests pass (709 across all modules), and the widget smoke test runs on a real device. Context Decks and plugins come in later milestones, and there's no release APK yet.
 
-Most recent additions - the **Command Bar** (M3a):
+Most recent additions - **smarter search** (M3b):
+
+- **Learns what you mean** - picks below the top result are remembered for that search, apps you open at this hour rank higher, and words like `selfie`, `directions` or `pdf` find the apps that can do it. Long-press any result for **Why this?**: what matched and every factor, in plain words.
+- **People, only if you ask** - `call mom` and `text sam running late` find contacts and open your dialer or messaging app with the number (and message) filled in; nothing is placed or sent for you. Contacts are read only after you tap **Allow contacts search**, and only in memory.
+- **Better suggestions, opt-in** - turn on Usage Access and Ghostdeck sees which days you used each app (read on the device, at most every 15 minutes); take it back and the data is dropped.
+- **You can see and erase all of it** - Settings → Search & suggestions: Learning, Keep search history, Search contacts, Usage Access, an optional search pill above the dock, and **What Ghostdeck knows**, which lists what was learned with Remove and Reset. Still no INTERNET permission.
+- **Quicker** - a keystroke over 600 apps, 3,000 shortcuts and 1,000 contacts takes about 8 ms at p95.
+
+Earlier - the **Command Bar** (M3a):
 
 - **One swipe, one box** - swipe up on home (or start typing on a keyboard) and the bar opens at the bottom, by your thumb. With nothing typed it shows **Recent** (from a launch log kept only on the device) above the A-Z apps view that replaced the drawer.
 - **Forgiving search** - apps, app shortcuts and common settings, ranked fzf-style: `sig` finds Signal, `gm` finds Gmail, and typos like `spotfy` still find Spotify. The best result sits nearest the input; Enter runs it, ↑/↓ move, Tab finishes a verb.
@@ -31,6 +39,10 @@ Most recent additions - the **Command Bar** (M3a):
 | Command Bar | Search | Calculator |
 |---|---|---|
 | <img src="docs/screenshots/command-bar-empty.png" width="240" alt="The Command Bar with Recent apps above the A-Z apps view and the input at the bottom"> | <img src="docs/screenshots/command-bar-results.png" width="240" alt="Results for sig with Signal selected nearest the input"> | <img src="docs/screenshots/command-bar-calc.png" width="240" alt="The Command Bar showing = 322 for 14*23"> |
+
+| Why this? | Search & suggestions |
+|---|---|
+| <img src="docs/screenshots/command-bar-why.png" width="240" alt="The Why this? sheet for Signal: a prefix match on Signal, used once recently, score 1.59"> | <img src="docs/screenshots/settings-search.png" width="240" alt="The Search and suggestions settings: Learning, Keep search history, Search contacts, Usage Access and the dock search pill"> |
 
 ## 🔧 Build and install
 
