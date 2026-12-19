@@ -67,4 +67,35 @@ class QueryParserTest {
         assertNull(QueryParser.hint(""))
         assertNull(QueryParser.hint("timer"))
     }
+
+    @Test fun callAndTextParse() {
+        assertEquals(ParsedQuery.Call("Mom", "call Mom"), QueryParser.parse("call Mom"))
+        assertEquals(ParsedQuery.Text("mom I'm late", "text mom I'm late"), QueryParser.parse("text mom I'm late"))
+        assertEquals(ParsedQuery.FreeText("call"), QueryParser.parse("call"))
+        assertEquals(ParsedQuery.FreeText("text"), QueryParser.parse("text "))
+    }
+
+    @Test fun wakeMeAtIsAnAlarm() {
+        val p = QueryParser.parse("wake me at 7:15") as ParsedQuery.Alarm
+        assertEquals(7 to 15, p.hour to p.minute)
+    }
+
+    @Test fun remindMeInIsALabelledTimer() {
+        val p = QueryParser.parse("remind me in 10m to Call Bob") as ParsedQuery.Timer
+        assertEquals(600, p.seconds)
+        assertEquals("Call Bob", p.label)
+        assertEquals(null, (QueryParser.parse("remind me in 5m") as ParsedQuery.Timer).label)
+    }
+
+    @Test fun timerForParses() {
+        assertEquals(90, (QueryParser.parse("timer for 90s") as ParsedQuery.Timer).seconds)
+    }
+
+    @Test fun phraseHints() {
+        assertEquals("ll ", QueryParser.hint("ca"))
+        assertEquals("ind me in ", QueryParser.hint("rem"))
+        assertEquals("e me at ", QueryParser.hint("wak"))
+        assertEquals("xt ", QueryParser.hint("te"))
+        assertNull(QueryParser.hint("t"))
+    }
 }

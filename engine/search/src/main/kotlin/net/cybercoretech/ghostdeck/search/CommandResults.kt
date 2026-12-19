@@ -23,12 +23,14 @@ internal fun durationText(seconds: Int): String {
  * The rows a parsed command puts first: a calculator or unit answer for free text, the timer or alarm, a forced
  * calculation, or the "comes later" notice for a reserved verb. The WEB row is added by the engine, last.
  */
-@Suppress("UNUSED_PARAMETER")
-internal fun commandResults(parsed: ParsedQuery, ctx: SearchContext): List<SearchResult> = when (parsed) {
+internal fun commandResults(parsed: ParsedQuery, ctx: SearchContext, contacts: List<IndexedContact> = emptyList()): List<SearchResult> = when (parsed) {
     is ParsedQuery.FreeText -> listOfNotNull(calcRow(parsed.text), unitRow(parsed.text))
     is ParsedQuery.Calc -> listOfNotNull(calcRow(parsed.text))
     is ParsedQuery.Timer -> listOf(
-        command("timer:${parsed.seconds}", "Timer ${durationText(parsed.seconds)}", ResultKind.TIMER, SetTimer(parsed.seconds), "timer"),
+        command(
+            "timer:${parsed.seconds}", "Timer ${durationText(parsed.seconds)}" + (parsed.label?.let { ": $it" } ?: ""),
+            ResultKind.TIMER, SetTimer(parsed.seconds, parsed.label), "timer",
+        ),
     )
     is ParsedQuery.Alarm -> listOf(
         command(
@@ -39,6 +41,8 @@ internal fun commandResults(parsed: ParsedQuery, ctx: SearchContext): List<Searc
     is ParsedQuery.Reserved -> listOf(
         command("notice:${parsed.verb}", "Comes with Context Decks (${parsed.milestone})", ResultKind.NOTICE, null, "reserved verb"),
     )
+    is ParsedQuery.Call -> callRows(parsed.target, contacts, ctx)
+    is ParsedQuery.Text -> textRows(parsed.rest, contacts, ctx)
     is ParsedQuery.Web, ParsedQuery.AppsView -> emptyList()
 }
 

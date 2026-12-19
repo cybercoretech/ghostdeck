@@ -2,6 +2,7 @@ package net.cybercoretech.ghostdeck.search
 
 import net.cybercoretech.ghostdeck.catalog.AppEntry
 import net.cybercoretech.ghostdeck.catalog.ProfileKind
+import net.cybercoretech.ghostdeck.model.Dial
 import net.cybercoretech.ghostdeck.model.OpenApp
 import net.cybercoretech.ghostdeck.model.OpenSettings
 import net.cybercoretech.ghostdeck.model.OpenShortcut
@@ -20,6 +21,12 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
     private class Index(val apps: List<IndexedApp>, val shortcuts: List<IndexedShortcut>)
 
     @Volatile private var current = Index(emptyList(), emptyList())
+    @Volatile private var contacts: List<IndexedContact> = emptyList()
+
+    /** Swaps in the contacts to search (opt-in, design §5.6); they are only ever held in memory. */
+    fun indexContacts(contacts: List<SearchContact>) {
+        this.contacts = contacts.map { IndexedContact(it, Prepared(it.name)) }
+    }
 
     /** The indexed apps, for Recent (Task 8). */
     internal val indexedApps: List<AppEntry> get() = current.apps.map { it.entry }
@@ -39,7 +46,7 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
      */
     fun search(raw: String, ctx: SearchContext): List<SearchResult> {
         val parsed = QueryParser.parse(raw)
-        val commands = commandResults(parsed, ctx)
+        val commands = commandResults(parsed, ctx, contacts)
         val fuzzyText = when (parsed) {
             is ParsedQuery.FreeText -> parsed.text
             // Apps named after the verb ("Timer Pro") still show under the command row.
@@ -47,7 +54,7 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
             is ParsedQuery.Alarm -> parsed.text.substringBefore(' ')
             else -> null
         }
-        val ranked = fuzzyText?.let { rank(textResults(it), ctx) }.orEmpty()
+        val ranked = fuzzyText?.let { rank(textResults(it, ctx), ctx) }.orEmpty()
         val webText = when (parsed) {
             is ParsedQuery.Web -> parsed.text
             is ParsedQuery.FreeText -> parsed.text.takeIf { it.isNotBlank() }
@@ -60,7 +67,7 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
         return if (web == null) body else body + web
     }
 
-    private fun textResults(text: String): List<SearchResult> {
+    private fun textResults(text: String, ctx: SearchContext): List<SearchResult> {
         val index = current
         val q = normalize(text)
         val out = ArrayList<SearchResult>()
@@ -104,6 +111,21 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
                 score = m.quality,
                 reasons = listOf(matchReason(m)),
             )
+        }
+        if (ctx.contactsAccess) contacts.forEach { c ->
+            val m = Matcher.matchPrepared(q, c.name) ?: return@forEach
+            c.contact.numbers.forEachIndexed { n, num ->
+                out += SearchResult(
+                    id = "contact:${c.contact.id}:$n",
+                    title = c.contact.name,
+                    subtitle = "${num.label} · ${num.number}",
+                    kind = ResultKind.CONTACT,
+                    action = Dial(num.number),
+                    app = null,
+                    score = m.quality,
+                    reasons = listOf(matchReason(m)),
+                )
+            }
         }
         return out
     }

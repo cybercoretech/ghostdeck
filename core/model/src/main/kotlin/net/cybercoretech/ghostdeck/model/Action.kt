@@ -2,17 +2,23 @@ package net.cybercoretech.ghostdeck.model
 
 /**
  * The one action type shared by every input (parent spec §2a L3): the Command Bar now, gestures and the radial
- * menu from M5. M3a's cases; M3b adds dial/SMS and M3c handoff. Not serialised: the config keeps [ItemAction].
+ * menu from M5. M3a's cases plus M3b's dial, SMS and contacts row; M3c adds handoff. Not serialised: the config keeps [ItemAction].
  */
 sealed interface Action
 
 data class OpenApp(val app: AppKey) : Action
 data class OpenShortcut(val packageName: String, val shortcutId: String, val userSerial: Long, val label: String) : Action
-data class SetTimer(val seconds: Int) : Action
+data class SetTimer(val seconds: Int, val label: String? = null) : Action
 data class SetAlarm(val hour: Int, val minute: Int) : Action
 data class OpenSettings(val target: SettingsTarget) : Action
 data class WebSearch(val text: String) : Action
 data class CopyText(val text: String) : Action
+/** Opens the dialer with [number]; never places the call (no CALL_PHONE). */
+data class Dial(val number: String) : Action
+/** Opens the SMS app with [body] written to [number]; never sends it (no SMS permission). */
+data class Sms(val number: String, val body: String) : Action
+/** The "Allow contacts search" row: home asks for READ_CONTACTS. Not an intent. */
+data object AllowContactsSearch : Action
 
 /** A system settings panel or screen, or Ghostdeck's own settings. */
 enum class SettingsTarget {

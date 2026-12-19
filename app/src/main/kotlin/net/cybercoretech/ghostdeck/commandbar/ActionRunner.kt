@@ -45,6 +45,9 @@ class ActionRunner(private val context: Context, private val launcher: AppLaunch
         )
         is WebSearch -> start(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, action.text))
         is OpenSettings -> settingsIntent(action.target)?.let(::start) ?: false
+        // Filled in by M3b Task 6; the contacts row is home's own route.
+        is net.cybercoretech.ghostdeck.model.Dial, is net.cybercoretech.ghostdeck.model.Sms -> false
+        net.cybercoretech.ghostdeck.model.AllowContactsSearch -> false
         is CopyText -> {
             context.getSystemService(ClipboardManager::class.java)
                 .setPrimaryClip(ClipData.newPlainText("Ghostdeck result", action.text))
