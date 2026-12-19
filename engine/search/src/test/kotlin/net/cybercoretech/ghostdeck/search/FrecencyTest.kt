@@ -10,6 +10,7 @@ import net.cybercoretech.ghostdeck.model.frecency
 import net.cybercoretech.ghostdeck.model.recordLaunch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FrecencyTest {
@@ -54,5 +55,13 @@ class FrecencyTest {
         val signals = SearchSignals().recordLaunch(gone.key, now).recordLaunch(kept.key, now - 1000)
         val engine = SearchEngine().apply { index(listOf(kept), emptyList()) }
         assertEquals(listOf(kept), engine.recent(SearchContext(now, signals), limit = 5))
+    }
+
+    @Test fun recentIsEmptyWithLearningOff() {
+        val a = AppEntry(AppKey("com.a", "com.a.Main", 0), "A", net.cybercoretech.ghostdeck.catalog.ProfileKind.PERSONAL)
+        val e = SearchEngine().apply { index(listOf(a), emptyList()) }
+        val s = net.cybercoretech.ghostdeck.model.SearchSignals().recordLaunch(a.key, 0)
+        assertTrue(e.recent(SearchContext(nowMillis = 0, signals = s), 5).isNotEmpty())
+        assertTrue(e.recent(SearchContext(nowMillis = 0, signals = s, learning = false), 5).isEmpty())
     }
 }

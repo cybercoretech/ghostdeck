@@ -17,9 +17,9 @@ class FrecencyScorer : ResultScorer {
     }
 }
 
-/** Indexed apps you have launched, most frecent first: the empty bar's Recent row. Apps no longer indexed never show. */
+/** Indexed apps you have launched, most frecent first: the empty bar's Recent row. Apps no longer indexed never show; learning off shows none. */
 fun SearchEngine.recent(ctx: SearchContext, limit: Int): List<AppEntry> =
-    indexedApps.mapNotNull { app ->
+    if (!ctx.learning) emptyList() else indexedApps.mapNotNull { app ->
         val launches = ctx.signals.apps[signalKey(app.key)]?.launches ?: return@mapNotNull null
         (app to frecency(launches, ctx.nowMillis)).takeIf { it.second > 0.0 }
     }.sortedByDescending { it.second }.take(limit).map { it.first }

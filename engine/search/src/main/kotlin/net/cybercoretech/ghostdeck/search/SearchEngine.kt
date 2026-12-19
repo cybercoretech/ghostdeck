@@ -12,6 +12,8 @@ import net.cybercoretech.ghostdeck.model.WebSearch
 
 /** A lexicon match scores this times the synonym's EXACT or PREFIX quality (design §5.6). */
 const val LEXICON_FACTOR = 0.70
+/** Under a strong match, subsequence matches below this quality are dropped. */
+private const val WEAK_SUBSEQUENCE = 0.55
 /** Shorter queries never use the lexicon: two letters prefix too many words. */
 private const val LEXICON_MIN_QUERY = 3
 
@@ -61,7 +63,8 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
      * Commands first (calculator, units, timer, alarm, notice), then ranked apps, shortcuts and settings, then
      * the WEB row last when something handles it; at most [MAX_RESULTS] rows, the WEB row kept.
      */
-    fun search(raw: String, ctx: SearchContext): List<SearchResult> {
+    fun search(raw: String, context: SearchContext): List<SearchResult> {
+        val ctx = context.copy(query = raw)
         val parsed = QueryParser.parse(raw)
         val commands = commandResults(parsed, ctx, contacts)
         val fuzzyText = when (parsed) {
@@ -87,14 +90,14 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
     private fun textResults(text: String, ctx: SearchContext): List<SearchResult> {
         val index = current
         val q = normalize(text)
-        val out = ArrayList<SearchResult>()
+        val out = ArrayList<Pair<MatchKind, SearchResult>>()
         val lexiconHits = lexiconHits(q, index.lexicon)
         index.apps.forEach { app ->
             val own = Matcher.matchPrepared(q, app.label, app.aliases)
             val lex = app.capabilities.mapNotNull { lexiconHits[it] }.maxByOrNull { it.quality }
             val m = listOfNotNull(own, lex).maxByOrNull { it.quality } ?: return@forEach
             val key = app.entry.key
-            out += SearchResult(
+            out.add(m.kind to SearchResult(
                 id = "app:${key.packageName}/${key.className}/${key.userSerial}",
                 title = app.entry.label,
                 subtitle = profileLabel(app.entry.profile),
@@ -103,11 +106,11 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
                 app = app.entry,
                 score = m.quality,
                 reasons = listOf(matchReason(m)),
-            )
+            ))
         }
         SETTINGS.forEach { (target, prepared) ->
             val m = prepared.mapNotNull { Matcher.matchPrepared(q, it) }.maxByOrNull { it.quality } ?: return@forEach
-            out += SearchResult(
+            out.add(m.kind to SearchResult(
                 id = "setting:${target.name}",
                 title = settingsTitle(target),
                 subtitle = "Settings",
@@ -116,12 +119,12 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
                 app = null,
                 score = m.quality,
                 reasons = listOf(matchReason(m)),
-            )
+            ))
         }
         index.shortcuts.forEach { s ->
             val m = Matcher.matchPrepared(q, s.label) ?: return@forEach
             val sc = s.shortcut
-            out += SearchResult(
+            out.add(m.kind to SearchResult(
                 id = "shortcut:${sc.packageName}/${sc.id}/${sc.userSerial}",
                 title = sc.label,
                 subtitle = s.appLabel,
@@ -130,12 +133,12 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
                 app = null,
                 score = m.quality,
                 reasons = listOf(matchReason(m)),
-            )
+            ))
         }
         if (ctx.contactsAccess) contacts.forEach { c ->
             val m = Matcher.matchPrepared(q, c.name) ?: return@forEach
             c.contact.numbers.forEachIndexed { n, num ->
-                out += SearchResult(
+                out.add(m.kind to SearchResult(
                     id = "contact:${c.contact.id}:$n",
                     title = c.contact.name,
                     subtitle = "${num.label} · ${num.number}",
@@ -144,10 +147,25 @@ class SearchEngine(private val scorers: List<ResultScorer> = emptyList()) {
                     app = null,
                     score = m.quality,
                     reasons = listOf(matchReason(m)),
-                )
+                ))
             }
         }
-        return out
+        return floor(out)
+    }
+
+    /**
+     * The ranking floor: when anything matched at INITIALS or better, weak SUBSEQUENCE matches (quality < 0.55) and
+     * every TYPO match go, so a strong answer isn't padded with noise. LEXICON matches always stay.
+     */
+    private fun floor(found: List<Pair<MatchKind, SearchResult>>): List<SearchResult> {
+        val strong = found.any { it.first.ordinal <= MatchKind.INITIALS.ordinal }
+        return found.filter { (kind, r) ->
+            !strong || when (kind) {
+                MatchKind.TYPO -> false
+                MatchKind.SUBSEQUENCE -> r.score >= WEAK_SUBSEQUENCE
+                else -> true
+            }
+        }.map { it.second }
     }
 
     /** score = match quality x every scorer's factor (skipped with learning off), best first, ties by title. */

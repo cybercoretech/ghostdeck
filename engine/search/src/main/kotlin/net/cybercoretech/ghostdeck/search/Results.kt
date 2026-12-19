@@ -43,6 +43,10 @@ data class SearchContext(
     val webSearchAvailable: Boolean = true,
     /** Contact search is on and READ_CONTACTS is granted: contact rows may show. */
     val contactsAccess: Boolean = false,
+    /** The zone the time-of-day scorer reads hours in. */
+    val zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    /** The typed text; set by [SearchEngine.search] so scorers (corrections) can see it. */
+    val query: String = "",
 )
 
 /** A ranking factor (design §5.2). Returns null to stay neutral. */
