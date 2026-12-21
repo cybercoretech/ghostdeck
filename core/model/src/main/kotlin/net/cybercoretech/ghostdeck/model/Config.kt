@@ -18,6 +18,12 @@ data class Deck(
     val icon: String,
     val accentArgb: Long? = null,
     val layout: Layout,
+    /** Automatic triggers (design M4 §5.2): ORed rules of ANDed conditions. Stored in M4a, evaluated from M4b. */
+    val rules: List<DeckRule> = emptyList(),
+    /** Apps drawn at 40 % opacity in grayscale while this deck is active (parent §7.1). */
+    val dimmed: Set<AppKey> = emptySet(),
+    /** Apps ranked higher in the Command Bar while this deck is active (parent §7.1). */
+    val searchBoost: Set<AppKey> = emptySet(),
 )
 
 @Serializable
@@ -58,6 +64,8 @@ data class Prefs(
     val dockSearchPill: Boolean = false,
     /** Terminal Ghost textures: `on`, `subtle` or `off` (parent §2b.6). */
     val textures: String = "subtle",
+    /** The deck chip above home's pages; it shows only when more than one deck exists (design M4 §5.3). */
+    val deckChip: Boolean = true,
 )
 
 /** M1 had only a badges on/off flag: moves it to the [BadgeStyle.DOT] style it meant, once, and clears the flag. */

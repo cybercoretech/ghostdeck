@@ -180,4 +180,29 @@ class ConfigSerializationTest {
         assertTrue(text, text.contains("\"smartFolder\""))
         assertEquals(cfg, GhostdeckJson.decodeFromString<GhostdeckConfig>(text))
     }
+
+    @Test fun configWithoutDeckFieldsLoads() {
+        val json = """{"schema":1,"decks":[{"id":"home","name":"Home","icon":"home","layout":{}}],"activeDeckId":"home","prefs":{}}"""
+        val c = GhostdeckJson.decodeFromString(GhostdeckConfig.serializer(), json)
+        val d = c.decks.single()
+        assertTrue(d.rules.isEmpty() && d.dimmed.isEmpty() && d.searchBoost.isEmpty())
+        assertTrue(c.prefs.deckChip)
+    }
+
+    @Test fun rulesAndStateRoundTrip() {
+        val rules = listOf(
+            DeckRule(listOf(TimeWindow(540, 1020, setOf(1, 2, 3, 4, 5)), WifiSsid(null))),
+            DeckRule(listOf(BluetoothDevice("AA:BB", "Car"), Charging, Headphones)),
+        )
+        val cfg = GhostdeckConfig(decks = listOf(Deck("home", "Home", "home", layout = Layout(), rules = rules, dimmed = setOf(k), searchBoost = setOf(k))), activeDeckId = "home")
+        assertEquals(cfg, GhostdeckJson.decodeFromString(GhostdeckConfig.serializer(), GhostdeckJson.encodeToString(GhostdeckConfig.serializer(), cfg)))
+        val state = DeckState(
+            DeckPin("car", PinAt(5L), 1L),
+            listOf(DeckSwitch(2L, "home", "car", "Picked by you")),
+        )
+        for (pin in listOf(PinAt(5L), PinNextChange(setOf("work")), PinForever)) {
+            val s = state.copy(pin = state.pin!!.copy(until = pin))
+            assertEquals(s, GhostdeckJson.decodeFromString(DeckState.serializer(), GhostdeckJson.encodeToString(DeckState.serializer(), s)))
+        }
+    }
 }

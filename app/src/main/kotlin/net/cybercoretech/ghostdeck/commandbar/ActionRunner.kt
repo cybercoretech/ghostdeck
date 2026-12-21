@@ -14,6 +14,10 @@ import android.provider.Settings
 import android.util.Log
 import net.cybercoretech.ghostdeck.model.Action
 import net.cybercoretech.ghostdeck.model.AllowContactsSearch
+import net.cybercoretech.ghostdeck.model.PinDeck
+import net.cybercoretech.ghostdeck.model.ShowDeckWhy
+import net.cybercoretech.ghostdeck.model.SwitchDeck
+import net.cybercoretech.ghostdeck.model.Unpin
 import net.cybercoretech.ghostdeck.model.Dial
 import net.cybercoretech.ghostdeck.model.Handoff
 import net.cybercoretech.ghostdeck.model.Sms
@@ -56,6 +60,8 @@ class ActionRunner(private val context: Context, private val launcher: AppLaunch
         is Sms -> start(Intent(Intent.ACTION_SENDTO, ("smsto:" + Uri.encode(action.number)).toUri()).putExtra("sms_body", action.body))
         // The contacts row is home's own route (a permission request), not an intent.
         AllowContactsSearch -> false
+        // Deck actions change home, not another app: home handles them before they reach here (M4).
+        is SwitchDeck, is PinDeck, Unpin, ShowDeckWhy -> false
         // Opens the app with the text; the app decides what to do. Ghostdeck itself sends nothing anywhere.
         is Handoff -> start(
             if (action.processText) {
