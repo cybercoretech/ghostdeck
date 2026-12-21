@@ -2,9 +2,18 @@
 
 **A privacy-first Android launcher that rearranges itself for where you are, works as a power tool, and never phones home.**
 
-> 🚧 **Status: M0, M1, M2 and all of M3 are merged on `main`: M3a (the Command Bar), M3b (smarter search) and M3c (Smart Groups, AI Handoff and polish), plus folders, pages, badges, wallpaper and the app drawer.** What's on `main`: M1's home core plus universal widgets - Ghostdeck tiles (Clock, Next alarm, Battery, Quick note, Next event, System) and Android AppWidgets in one grid, manual stacks you cycle with a swipe, Void surfacing with reasons, the Haunt animation, the left panel (off by default), Spectral Glass icons and tiles, and one widget picker with search. The Command Bar finds apps, shortcuts and settings, does sums and conversions, and hands a timer, alarm or web search to the app that does it, all on the device; M3b made it smarter and M3c added groups and handoff (below). There's also folder rename and moving apps out of a folder, explicit add and remove page, notification badge styles (Off, Dot, Numbers with "99+" counts), a wallpaper chooser that opens the system file picker so it can reach any folder, the A-Z app drawer, and every launcher app showing up in the catalog. 519 app unit tests pass (840 across all modules), and the widget smoke test runs on a real device. Context Decks and plugins come in later milestones, and there's no release APK yet.
+> 🚧 **Status: M0, M1, M2 and all of M3 are merged on `main`: M3a (the Command Bar), M3b (smarter search) and M3c (Smart Groups, AI Handoff and polish), plus folders, pages, badges, wallpaper and the app drawer. M4a (Context Decks by hand) is in review.** What's on `main`: M1's home core plus universal widgets - Ghostdeck tiles (Clock, Next alarm, Battery, Quick note, Next event, System) and Android AppWidgets in one grid, manual stacks you cycle with a swipe, Void surfacing with reasons, the Haunt animation, the left panel (off by default), Spectral Glass icons and tiles, and one widget picker with search. The Command Bar finds apps, shortcuts and settings, does sums and conversions, and hands a timer, alarm or web search to the app that does it, all on the device; M3b made it smarter and M3c added groups and handoff (below). There's also folder rename and moving apps out of a folder, explicit add and remove page, notification badge styles (Off, Dot, Numbers with "99+" counts), a wallpaper chooser that opens the system file picker so it can reach any folder, the A-Z app drawer, and every launcher app showing up in the catalog. 562 app unit tests pass (922 across all modules), and the widget smoke test runs on a real device. Decks that switch themselves (M4b), their look (M4c) and plugins come in later milestones, and there's no release APK yet.
 
-Most recent additions - **groups, handoff and polish** (M3c):
+Most recent additions - **Context Decks, by hand** (M4a, in review):
+
+- **A home per context** - a deck is a home of its own: its pages, its dimmed apps, its search boosts. **Home** is always there and always last. Start one from a template (Personal, Work, Car, Night, Gym, Gaming, Travel) or as a copy of any deck.
+- **Switch three ways** - tap the deck chip above home's pages, pinch out on home for the switcher, or type `deck car` in the Command Bar. A switch you make sticks until the next change.
+- **Pins** - `pin car 1h`, `pin work until 18:00` or `pin night forever` (or the deck sheet's Pin rows); `unpin` hands back to the default. An ended pin is noticed the next time home comes back.
+- **Why this deck?** - tap the chip (or type `why`) for the reason ("Pinned until 17:49", "Picked by you"), Pin and Unpin, and the last 50 switches. TalkBack says each switch ("Car deck. Picked by you.").
+- **Dim and boost** - long-press an app for **Dim in Car** (faint and grey in that deck, still one tap away) or **Boost in search** (ranked higher there; **Why this?** says "Boosted in Car deck").
+- **Manage in one place** - long-press a deck in the switcher to rename it, pick an emoji and an accent, move it or delete it. Settings → Home → **Deck chip** hides the chip. Templates already carry rules (time, Wi-Fi, Bluetooth, headphones); they start switching decks by themselves in M4b. Still no INTERNET permission.
+
+Earlier - **groups, handoff and polish** (M3c):
 
 - **Smart Groups** - the apps view gets an `A-Z | GROUPS` toggle. Apps sort themselves by purpose (Social, Media, Games, Navigation, Work, Tools, Other) from what they can do, and a group marked `· auto` was filled by Ghostdeck. **BY USE** groups apps into Daily, Weekly, Rarely and Never from launches kept on the device (plus Usage Access if you turn it on).
 - **Your groups, your rules** - long-press an app for **Move to group** or **Remove from group**, long-press a header to rename, reorder or delete. **+ NEW GROUP** takes a rule like `package^=com.google` or `purpose=social OR label~/bank/i`, shows the live match count as you type, and points a caret at any mistake.
@@ -61,6 +70,10 @@ Earlier - the **Command Bar** (M3a):
 | AI Handoff | New install |
 |---|---|
 | <img src="docs/screenshots/handoff.png" width="240" alt="The Command Bar with @gpt hello there and an Ask ChatGPT handoff row"> | <img src="docs/screenshots/install-snackbar.png" width="240" alt="Home with a snackbar: SignalWarden installed, added to Other, with Undo and Put on home"> |
+
+| Deck chip | Why this deck? | Deck switcher |
+|---|---|---|
+| <img src="docs/screenshots/deck-chip.png" width="240" alt="The Car deck chip above home's first row of icons"> | <img src="docs/screenshots/deck-sheet.png" width="240" alt="The Car deck sheet: Pinned until 17:49, a note that rules switch decks from the next update, Pin and Unpin rows, and the switch history"> | <img src="docs/screenshots/deck-switcher.png" width="240" alt="The deck switcher: Car active, Home, and New deck"> |
 
 ## 🔧 Build and install
 
