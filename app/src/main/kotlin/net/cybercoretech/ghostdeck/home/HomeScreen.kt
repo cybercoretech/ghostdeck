@@ -522,7 +522,11 @@ fun HomeScreen(
                         DeckChip(deck, state.deckReason) { deckSheetOpen = true }
                     }
                 }
-                HorizontalPager(pagerState, Modifier.weight(1f).fillMaxWidth()) { page ->
+                HorizontalPager(
+                    pagerState,
+                    Modifier.weight(1f).fillMaxWidth()
+                        .pinchOut(enabled = !state.editing && !deckSheetOpen && !deckSwitcherOpen) { deckSwitcherOpen = true },
+                ) { page ->
                     val shown = state.layout.pages.getOrNull(page) ?: Page().takeIf { page == layoutPageCount }
                     // Read here, so a page change recomposes only the pages, not the whole screen.
                     val visible = pagerState.settledPage == page && !panelOpen
@@ -621,6 +625,7 @@ fun HomeScreen(
                     )
                 }
             }
+            if (deckSwitcherOpen) DeckSwitcherSheet(state, decks, onDismiss = { deckSwitcherOpen = false })
             if (deckSheetOpen) {
                 DeckSheet(state, decks, onOpenSwitcher = { deckSheetOpen = false; deckSwitcherOpen = true }, onDismiss = { deckSheetOpen = false })
             }

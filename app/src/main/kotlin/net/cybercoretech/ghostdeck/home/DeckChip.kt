@@ -16,6 +16,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -87,3 +91,26 @@ fun DeckAnnouncement(text: String, onAnnounced: () -> Unit) {
 
 private val CHIP_ROW = 48.dp
 private const val ANNOUNCE_HOLD_MS = 1_500L
+
+/** Two fingers spreading to [PINCH_OUT_RATIO]× their starting distance (parent §6: pinch out opens the deck switcher). */
+fun Modifier.pinchOut(enabled: Boolean, onPinchOut: () -> Unit): Modifier = if (!enabled) this else pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var start = 0f
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val down = event.changes.filter { it.pressed }
+            if (down.isEmpty()) break
+            if (down.size < 2) continue
+            val distance = (down[0].position - down[1].position).getDistance()
+            if (start == 0f) start = distance
+            if (start > 0f && distance >= start * PINCH_OUT_RATIO) {
+                event.changes.forEach { it.consume() }
+                onPinchOut()
+                break
+            }
+        }
+    }
+}
+
+private const val PINCH_OUT_RATIO = 1.4f
