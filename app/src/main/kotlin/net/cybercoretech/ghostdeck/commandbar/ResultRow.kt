@@ -40,6 +40,7 @@ internal fun ResultKind.spoken(): String = when (this) {
     ResultKind.SMS -> "text message"
     ResultKind.PERMISSION -> "permission"
     ResultKind.HANDOFF -> "hand off"
+    ResultKind.DECK -> "deck"
 }
 
 /** One merged description per row: "Signal, app" or "New message, shortcut, Signal". */

@@ -3,7 +3,6 @@ package net.cybercoretech.ghostdeck.search
 import net.cybercoretech.ghostdeck.search.ParsedQuery.Alarm
 import net.cybercoretech.ghostdeck.search.ParsedQuery.Calc
 import net.cybercoretech.ghostdeck.search.ParsedQuery.FreeText
-import net.cybercoretech.ghostdeck.search.ParsedQuery.Reserved
 import net.cybercoretech.ghostdeck.search.ParsedQuery.Timer
 import net.cybercoretech.ghostdeck.search.ParsedQuery.Web
 import org.junit.Assert.assertEquals
@@ -41,11 +40,11 @@ class QueryParserTest {
         assertEquals(Calc("2+2"), parse("= 2+2"))
     }
 
-    @Test fun reservedVerbs() {
-        assertEquals(Reserved("deck", "M4"), parse("deck car"))
-        assertEquals(Reserved("pin", "M4"), parse("pin gym 1h"))
-        assertEquals(Reserved("unpin", "M4"), parse("unpin"))
-        assertEquals(Reserved("why", "M4"), parse("why"))
+    @Test fun deckVerbsParse() {
+        assertEquals(ParsedQuery.Deck("car"), parse("deck car"))
+        assertEquals(ParsedQuery.Pin("gym 1h"), parse("pin gym 1h"))
+        assertEquals(ParsedQuery.Unpin, parse("unpin"))
+        assertEquals(ParsedQuery.Why, parse("why"))
     }
 
     @Test fun appsVerb() {

@@ -50,6 +50,7 @@ import net.cybercoretech.ghostdeck.search.CorrectionScorer
 import net.cybercoretech.ghostdeck.search.FrecencyScorer
 import net.cybercoretech.ghostdeck.search.TimeOfDayScorer
 import net.cybercoretech.ghostdeck.search.UsageAccessScorer
+import net.cybercoretech.ghostdeck.search.DeckBoostScorer
 import net.cybercoretech.ghostdeck.search.SearchEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -76,7 +77,7 @@ class AppContainer(app: Application) {
     val launcher: AppLauncher = RecordingAppLauncher(AndroidAppLauncher(app)) { signals.record(it) }
     val shortcutIndex = ShortcutIndex(launcher)
     val actionRunner = ActionRunner(app, launcher)
-    val searchEngine = SearchEngine(listOf(FrecencyScorer(), TimeOfDayScorer(), CorrectionScorer(), UsageAccessScorer()))
+    val searchEngine = SearchEngine(listOf(FrecencyScorer(), TimeOfDayScorer(), CorrectionScorer(), UsageAccessScorer(), DeckBoostScorer()))
     val contacts = AndroidContacts(app)
     val capabilities = CapabilityProbe(app)
     /** Apps that take shared text, for AI Handoff; forgotten on every package change (see the catalog below). */
