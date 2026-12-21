@@ -286,7 +286,7 @@ fun HomeScreen(
         // instead of repeating (and drifting from) its own list.
         val overlayOpen = {
             menu != null || showPicker || showWidgetPicker || openFolderId != null || openSmartFolderId != null ||
-                panelOpen || renaming != null || barOpen || groupMenu != null
+                panelOpen || renaming != null || barOpen || groupMenu != null || deckSheetOpen || deckSwitcherOpen
         }
 
         // isSystemApp is a binder call: it is answered from a cache that fills off the main thread when editing starts.

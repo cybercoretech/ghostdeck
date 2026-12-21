@@ -54,6 +54,7 @@ class DeckSwitcherTest {
             HomeScreen(
                 state = state, pack = pack, launcher = FakeLauncher(), icons = FakeIcons(), homePresses = emptyFlow(),
                 onPageChanged = {}, onSwipeUp = {}, onSwipeDown = {},
+                onEmptyLongPress = { calls += "edit-mode" },
                 decks = DeckCallbacks(
                     onSwitch = { calls += "switch:$it" },
                     onCreate = { t, c -> calls += "create:${t?.name}:$c" },
@@ -151,6 +152,22 @@ class DeckSwitcherTest {
         }
         rule.waitForIdle()
         rule.onAllNodesWithTag("deck-switcher").assertCountEquals(0)
+    }
+
+    @Test fun longPressInTheSwitcherDoesNotStartEditMode() {
+        // Found on the tablet: long-pressing a deck row to edit it also put home into edit mode behind the sheet.
+        show(); openSwitcher(); edit("car")
+        rule.onNodeWithTag("deck-editor").assertExists()
+        assertTrue(calls.toString(), "edit-mode" !in calls)
+    }
+
+    @Test fun longPressOnTheDeckSheetDoesNotStartEditMode() {
+        show()
+        rule.onNodeWithTag("deck-chip").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("deck-reason", useUnmergedTree = true).performTouchInput { longClick() }
+        rule.waitForIdle()
+        assertTrue(calls.toString(), "edit-mode" !in calls)
     }
 
     @Test fun blankNameCannotSave() {
