@@ -225,6 +225,8 @@ fun HomeScreen(
     newInstalls: Flow<NewInstall> = emptyFlow(),
     onUndoInstall: (NewInstall) -> Unit = {},
     onPutInstallOnHome: (NewInstall) -> Unit = {},
+    /** Context Decks (M4a): switching, pins and deck edits. */
+    decks: DeckCallbacks = DeckCallbacks(),
 ) {
     GhostdeckTheme(pack) {
         val registry = widgets ?: remember { WidgetRegistry() }
@@ -238,6 +240,8 @@ fun HomeScreen(
         var whyResult by remember { mutableStateOf<SearchResult?>(null) }
         var groupMenu by remember { mutableStateOf<AppGroup?>(null) }
         var groupPicker by remember { mutableStateOf<Pair<AppKey, AppGroup>?>(null) }
+        var deckSheetOpen by remember { mutableStateOf(false) }
+        var deckSwitcherOpen by remember { mutableStateOf(false) }
         var groupEdit by remember { mutableStateOf<GroupEdit?>(null) }
         var shownInstall by remember { mutableStateOf<NewInstall?>(null) }
         LaunchedEffect(newInstalls) { newInstalls.collect { shownInstall = it } }
@@ -513,6 +517,11 @@ fun HomeScreen(
                         { onLayoutChange { l -> (l.removePage(pagerState.currentPage) as? LayoutResult.Ok)?.layout ?: l } }
                     } else null,
                 )
+                if (state.showsDeckChip()) {
+                    state.decks.firstOrNull { it.id == state.activeDeckId }?.let { deck ->
+                        DeckChip(deck, state.deckReason) { deckSheetOpen = true }
+                    }
+                }
                 HorizontalPager(pagerState, Modifier.weight(1f).fillMaxWidth()) { page ->
                     val shown = state.layout.pages.getOrNull(page) ?: Page().takeIf { page == layoutPageCount }
                     // Read here, so a page change recomposes only the pages, not the whole screen.
@@ -612,6 +621,10 @@ fun HomeScreen(
                     )
                 }
             }
+            if (deckSheetOpen) {
+                DeckSheet(state, decks, onOpenSwitcher = { deckSheetOpen = false; deckSwitcherOpen = true }, onDismiss = { deckSheetOpen = false })
+            }
+            state.announcement?.let { DeckAnnouncement(it, decks.onAnnounced) }
             (openSmartFolderId?.let { state.layout.findItem(it) } as? SmartFolderItem)?.let { folder ->
                 SmartFolderSheet(
                     folder, env.groups[folder.groupId], env,
