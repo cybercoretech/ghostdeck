@@ -19,10 +19,16 @@ sealed interface ParsedQuery {
     data object AppsView : ParsedQuery
     /** "@<target> <text>": [rest] is everything after the "@"; the engine knows the targets, so it splits it. */
     data class Handoff(val rest: String) : ParsedQuery
+    /** Context Decks (M4): `deck <name>`, `pin <name> [duration]`, `unpin`, `why`. Names are matched by the engine. */
+    data class Deck(val name: String) : ParsedQuery
+    data class Pin(val rest: String) : ParsedQuery
+    data object Unpin : ParsedQuery
+    data object Why : ParsedQuery
 }
 
 object QueryParser {
-    private val RESERVED = mapOf("deck" to "M4", "pin" to "M4", "unpin" to "M4", "why" to "M4")
+    /** Verbs that parse but arrive later (plugin verbs, M5). The M4 deck verbs moved out when decks landed. */
+    private val RESERVED = emptyMap<String, String>()
     /** Verbs offered as hints, with the trailing space for those that take arguments. */
     private val HINTED = listOf("timer ", "alarm ", "apps", "call ", "text ", "remind me in ", "wake me at ")
     private val CALL = Regex("""^call\s+(.+)$""", RegexOption.IGNORE_CASE)
@@ -46,6 +52,12 @@ object QueryParser {
         val verb = lower.substringBefore(' ')
         val rest = lower.substringAfter(' ', "").trim()
         RESERVED[verb]?.let { return ParsedQuery.Reserved(verb, it) }
+        when {
+            verb == "deck" -> return ParsedQuery.Deck(rest)
+            verb == "pin" -> return ParsedQuery.Pin(rest)
+            lower == "unpin" -> return ParsedQuery.Unpin
+            lower == "why" -> return ParsedQuery.Why
+        }
         phrase(text)?.let { return it }
         when (verb) {
             "timer" -> duration(rest)?.let { return ParsedQuery.Timer(it, text) }

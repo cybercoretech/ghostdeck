@@ -7,7 +7,7 @@ import net.cybercoretech.ghostdeck.model.SearchSignals
 /** The most rows one search returns (the WEB fallback row included). */
 const val MAX_RESULTS = 12
 
-enum class ResultKind { APP, SHORTCUT, CALC, UNIT, TIMER, ALARM, SETTING, WEB, NOTICE, CONTACT, CALL, SMS, PERMISSION, HANDOFF }
+enum class ResultKind { APP, SHORTCUT, CALC, UNIT, TIMER, ALARM, SETTING, WEB, NOTICE, CONTACT, CALL, SMS, PERMISSION, HANDOFF, DECK }
 
 /** One line of a "Why this?" breakdown: what contributed, in words, and by how much. */
 data class Reason(val label: String, val detail: String, val factor: Double)
@@ -47,7 +47,16 @@ data class SearchContext(
     val zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     /** The typed text; set by [SearchEngine.search] so scorers (corrections) can see it. */
     val query: String = "",
+    /** The decks `deck` and `pin` can name, in priority order (M4). */
+    val decks: List<DeckRef> = emptyList(),
+    /** The active deck's name, for `why` and the boost reason. */
+    val activeDeckName: String = "Home",
+    /** Apps the active deck boosts ([DeckBoostScorer]). */
+    val boosted: Set<net.cybercoretech.ghostdeck.model.AppKey> = emptySet(),
 )
+
+/** A deck as the bar sees it: [icon] is the glyph shown in rows. */
+data class DeckRef(val id: String, val name: String, val icon: String)
 
 /** A ranking factor (design §5.2). Returns null to stay neutral. */
 fun interface ResultScorer {

@@ -1,5 +1,6 @@
 package net.cybercoretech.ghostdeck
 
+import net.cybercoretech.ghostdeck.data.DeckStateStore
 import android.app.Application
 import android.content.ComponentName
 import android.content.pm.ApplicationInfo
@@ -50,6 +51,7 @@ import net.cybercoretech.ghostdeck.search.CorrectionScorer
 import net.cybercoretech.ghostdeck.search.FrecencyScorer
 import net.cybercoretech.ghostdeck.search.TimeOfDayScorer
 import net.cybercoretech.ghostdeck.search.UsageAccessScorer
+import net.cybercoretech.ghostdeck.search.DeckBoostScorer
 import net.cybercoretech.ghostdeck.search.SearchEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -68,6 +70,9 @@ class AppContainer(app: Application) {
     @Volatile var searchKeepHistory: Boolean = false
     @Volatile var searchUsageAccess: Boolean = false
     /** The Command Bar's signals (design §5.7): their own file, never in the config export. */
+    /** Deck pin and switch history (M4a); app-private, never in a backup export. */
+    val deckState = DeckStateStore(File(app.filesDir, "decks"))
+
     val signals = SignalsRecorder(
         SignalsStore(File(app.filesDir, "signals")), io, appScope,
         learning = { searchLearning }, keepHistory = { searchKeepHistory },
@@ -76,7 +81,7 @@ class AppContainer(app: Application) {
     val launcher: AppLauncher = RecordingAppLauncher(AndroidAppLauncher(app)) { signals.record(it) }
     val shortcutIndex = ShortcutIndex(launcher)
     val actionRunner = ActionRunner(app, launcher)
-    val searchEngine = SearchEngine(listOf(FrecencyScorer(), TimeOfDayScorer(), CorrectionScorer(), UsageAccessScorer()))
+    val searchEngine = SearchEngine(listOf(FrecencyScorer(), TimeOfDayScorer(), CorrectionScorer(), UsageAccessScorer(), DeckBoostScorer()))
     val contacts = AndroidContacts(app)
     val capabilities = CapabilityProbe(app)
     /** Apps that take shared text, for AI Handoff; forgotten on every package change (see the catalog below). */

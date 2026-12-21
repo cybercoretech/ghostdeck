@@ -60,14 +60,6 @@ class CommandResultsTest {
         assertEquals(WebSearch("ramen"), r.single().action)
     }
 
-    @Test fun reservedVerbsShowANotice() {
-        val r = search("deck car")
-        assertEquals(1, r.size)
-        assertEquals(ResultKind.NOTICE, r.single().kind)
-        assertTrue(r.single().title.contains("M4"))
-        assertEquals(null, r.single().action)
-    }
-
     @Test fun appsStillShowUnderACommand() {
         val r = search("timer 10m")
         assertEquals(ResultKind.TIMER, r[0].kind)

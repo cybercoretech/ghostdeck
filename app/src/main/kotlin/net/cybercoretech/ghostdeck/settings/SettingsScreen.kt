@@ -188,6 +188,9 @@ private fun MainPage(
     ToggleRow("Swipe marks", "Show a small dot under icons that have a swipe-up action.", prefs.swipeMarks, "setting-swipe-marks") {
         onPrefs { p -> p.copy(swipeMarks = it) }
     }
+    ToggleRow("Deck chip", "Show the active deck above home's pages when you have more than one deck.", prefs.deckChip, "setting-deck-chip") {
+        onPrefs { p -> p.copy(deckChip = it) }
+    }
     StepperRow("Grid columns", layout.grid.cols, COLS, "grid-cols") { d -> onGrid { it.copy(cols = (it.cols + d).coerceIn(COLS)) } }
     StepperRow("Grid rows", layout.grid.rows, ROWS, "grid-rows") { d -> onGrid { it.copy(rows = (it.rows + d).coerceIn(ROWS)) } }
     StepperRow("Dock slots", layout.dock.items.size, DOCK, "dock-slots") { d -> onDockSlots { (it + d).coerceIn(DOCK) } }

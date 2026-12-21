@@ -67,6 +67,7 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:data"))
     implementation(project(":engine:search"))
+    implementation(project(":engine:decks"))
     implementation(project(":interaction:home"))
     implementation(composeBom)
     implementation("androidx.compose.material3:material3")

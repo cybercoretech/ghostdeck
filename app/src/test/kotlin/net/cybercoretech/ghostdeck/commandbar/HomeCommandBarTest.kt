@@ -1,5 +1,10 @@
 package net.cybercoretech.ghostdeck.commandbar
 
+import androidx.compose.ui.test.assertContentDescriptionContains
+import androidx.compose.ui.test.assertTextContains
+import net.cybercoretech.ghostdeck.model.HOME_DECK_ID
+import net.cybercoretech.ghostdeck.home.DeckSummary
+import net.cybercoretech.ghostdeck.home.DeckCallbacks
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
@@ -90,12 +95,19 @@ class HomeCommandBarTest {
         allowContacts = { allowed++ },
     )
 
-    private fun show(prefs: Prefs = Prefs(), commandBar: CommandBarDeps? = null) {
+    private val switched = mutableListOf<String>()
+    private val carDecks = listOf(
+        DeckSummary("car", "Car", "🚗", null, false),
+        DeckSummary(HOME_DECK_ID, "Home", "🏠", null, false),
+    )
+
+    private fun show(prefs: Prefs = Prefs(), commandBar: CommandBarDeps? = null, decks: List<DeckSummary> = emptyList()) {
         val pack = ThemeRepository(ctx).load("ghostdeck")
         val layout = Layout(pages = listOf(Page(listOf(Placed(AppItem("n", notes), cell(0, 0))))))
         rule.setContent {
             HomeScreen(
-                state = HomeUiState(layout, apps, emptySet(), editing = editing, prefs = prefs),
+                decks = DeckCallbacks(onSwitch = { switched += it }),
+                state = HomeUiState(layout, apps, emptySet(), editing = editing, prefs = prefs, decks = decks, deckReason = "Home is the default"),
                 commandBar = commandBar,
                 pack = pack, launcher = launcher, icons = FakeIcons(), homePresses = homePresses,
                 onPageChanged = {}, onSwipeUp = {}, onSwipeDown = {},
@@ -165,6 +177,26 @@ class HomeCommandBarTest {
         type("deck car")
         enter()
         rule.onNodeWithTag("command-bar").assertIsDisplayed()
+    }
+
+    @Test fun deckVerbSwitchesFromTheBar() {
+        show(decks = carDecks)
+        openBar()
+        type("deck car")
+        rule.onNodeWithTag("command-result-0").assertContentDescriptionContains("Switch to 🚗 Car", substring = true)
+        enter()
+        assertEquals(listOf("car"), switched)
+        rule.onAllNodesWithTag("command-bar").assertCountEquals(0)
+    }
+
+    @Test fun whyOpensTheDeckSheet() {
+        show(decks = carDecks)
+        openBar()
+        type("why")
+        enter()
+        rule.onAllNodesWithTag("command-bar").assertCountEquals(0)
+        rule.onNodeWithTag("deck-sheet").assertExists()
+        rule.onNodeWithTag("deck-reason", useUnmergedTree = true).assertTextContains("Home is the default")
     }
 
     @Test fun ghostdeckSettingsRowOpensOurSettings() {

@@ -1,5 +1,10 @@
 package net.cybercoretech.ghostdeck.commandbar
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.draw.alpha
+import net.cybercoretech.ghostdeck.home.grayscale
+import net.cybercoretech.ghostdeck.home.DECK_DIMMED_ALPHA
+import net.cybercoretech.ghostdeck.home.DIMMED
 import android.graphics.Rect
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -362,6 +367,7 @@ internal fun DrawerAppTile(
     val tag = "${entry.key.packageName}-${entry.key.userSerial}"
     val nodeTag = tileTag ?: "drawer-app-$tag"
     val count = env.badges[BadgeCounts.key(entry.key.packageName, entry.key.userSerial)] ?: 0
+    val dimmed = entry.key in env.dimmed
     var bounds: Rect? by remember { mutableStateOf(null) }
     Column(
         Modifier.fillMaxWidth().heightIn(min = TILE_MIN_HEIGHT)
@@ -370,7 +376,11 @@ internal fun DrawerAppTile(
                 bounds = it.boundsInWindow().let { r -> Rect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt()) }
             }
             .combinedClickable(onClick = { onLaunch(entry, bounds) }, onLongClick = { onLongPress(entry) })
-            .semantics(mergeDescendants = true) { contentDescription = drawerTalkBack(entry, env.badgeStyle, count).let { d -> extraTalkBack?.let { "$d, $it" } ?: d } }
+            .semantics(mergeDescendants = true) {
+                contentDescription = drawerTalkBack(entry, env.badgeStyle, count).let { d -> extraTalkBack?.let { "$d, $it" } ?: d }
+                if (dimmed) stateDescription = DIMMED
+            }
+            .alpha(if (dimmed) DECK_DIMMED_ALPHA else 1f).grayscale(dimmed)
             .padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),

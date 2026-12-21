@@ -21,6 +21,11 @@ data class Sms(val number: String, val body: String) : Action
 data object AllowContactsSearch : Action
 /** AI Handoff (Layer 0): opens [packageName] with [text]; the app decides what to do, nothing is sent by Ghostdeck. */
 data class Handoff(val packageName: String, val text: String, val processText: Boolean) : Action
+/** Context Decks (M4): a manual switch, a pin, ending a pin, and the deck sheet ("why"). Handled by home, not an intent. */
+data class SwitchDeck(val deckId: String) : Action
+data class PinDeck(val deckId: String, val until: PinUntil) : Action
+data object Unpin : Action
+data object ShowDeckWhy : Action
 
 /** A system settings panel or screen, or Ghostdeck's own settings. */
 enum class SettingsTarget {

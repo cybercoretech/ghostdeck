@@ -1,5 +1,10 @@
 package net.cybercoretech.ghostdeck.home
 
+import net.cybercoretech.ghostdeck.model.ShowDeckWhy
+import net.cybercoretech.ghostdeck.model.Unpin
+import net.cybercoretech.ghostdeck.model.PinDeck
+import net.cybercoretech.ghostdeck.model.SwitchDeck
+import net.cybercoretech.ghostdeck.search.DeckRef
 import android.app.WallpaperManager
 import android.content.Context
 import android.os.IBinder
@@ -225,6 +230,8 @@ fun HomeScreen(
     newInstalls: Flow<NewInstall> = emptyFlow(),
     onUndoInstall: (NewInstall) -> Unit = {},
     onPutInstallOnHome: (NewInstall) -> Unit = {},
+    /** Context Decks (M4a): switching, pins and deck edits. */
+    decks: DeckCallbacks = DeckCallbacks(),
 ) {
     GhostdeckTheme(pack) {
         val registry = widgets ?: remember { WidgetRegistry() }
@@ -238,6 +245,8 @@ fun HomeScreen(
         var whyResult by remember { mutableStateOf<SearchResult?>(null) }
         var groupMenu by remember { mutableStateOf<AppGroup?>(null) }
         var groupPicker by remember { mutableStateOf<Pair<AppKey, AppGroup>?>(null) }
+        var deckSheetOpen by remember { mutableStateOf(false) }
+        var deckSwitcherOpen by remember { mutableStateOf(false) }
         var groupEdit by remember { mutableStateOf<GroupEdit?>(null) }
         var shownInstall by remember { mutableStateOf<NewInstall?>(null) }
         LaunchedEffect(newInstalls) { newInstalls.collect { shownInstall = it } }
@@ -262,13 +271,22 @@ fun HomeScreen(
             )
         }
         val barDeps = commandBar ?: fallbackDeps!!
+        // The bar's deck verbs and the deck boost need the decks as home has them now (M4a).
+        val latestDecks by rememberUpdatedState(state)
+        val withDecks = { c: SearchContext ->
+            c.copy(
+                decks = latestDecks.decks.map { DeckRef(it.id, it.name, it.icon) },
+                activeDeckName = latestDecks.decks.firstOrNull { it.id == latestDecks.activeDeckId }?.name ?: "Home",
+                boosted = latestDecks.boosted,
+            )
+        }
         val panelEnabled = state.prefs.leftPanel && !state.editing
         if (!panelEnabled && panelOpen) panelOpen = false
         // One source of truth for "a layer is open over home": every gesture and edit path asks this
         // instead of repeating (and drifting from) its own list.
         val overlayOpen = {
             menu != null || showPicker || showWidgetPicker || openFolderId != null || openSmartFolderId != null ||
-                panelOpen || renaming != null || barOpen || groupMenu != null
+                panelOpen || renaming != null || barOpen || groupMenu != null || deckSheetOpen || deckSwitcherOpen
         }
 
         // isSystemApp is a binder call: it is answered from a cache that fills off the main thread when editing starts.
@@ -435,7 +453,7 @@ fun HomeScreen(
         val env = remember(
             homeGroups,
             state.apps, state.unavailableUsers, state.profiles, state.prefs.swipeMarks, state.prefs.debugGridBounds, state.badges,
-            state.prefs.badgeStyle,
+            state.prefs.badgeStyle, state.dimmed,
             launcher, icons, session, draggingId, shownTiles, onTileComposed, registry, state.editing, reduceMotion,
         ) {
             TileEnv(
@@ -446,7 +464,7 @@ fun HomeScreen(
                 geometry = session.geometry, draggingId = draggingId,
                 shownTiles = shownTiles, onTileComposed = onTileComposed,
                 widgets = registry, editing = state.editing, reduceMotion = reduceMotion,
-                groups = homeGroups, openSmartFolder = { openSmartFolderId = it.id },
+                groups = homeGroups, openSmartFolder = { openSmartFolderId = it.id }, dimmed = state.dimmed,
                 onResize = if (!state.editing) null else { id, sx, sy ->
                     latestLayoutChange { l ->
                         // An Android widget can't be made smaller than its provider allows.
@@ -513,7 +531,16 @@ fun HomeScreen(
                         { onLayoutChange { l -> (l.removePage(pagerState.currentPage) as? LayoutResult.Ok)?.layout ?: l } }
                     } else null,
                 )
-                HorizontalPager(pagerState, Modifier.weight(1f).fillMaxWidth()) { page ->
+                if (state.showsDeckChip()) {
+                    state.decks.firstOrNull { it.id == state.activeDeckId }?.let { deck ->
+                        DeckChip(deck, state.deckReason) { deckSheetOpen = true }
+                    }
+                }
+                HorizontalPager(
+                    pagerState,
+                    Modifier.weight(1f).fillMaxWidth()
+                        .pinchOut(enabled = !state.editing && !deckSheetOpen && !deckSwitcherOpen) { deckSwitcherOpen = true },
+                ) { page ->
                     val shown = state.layout.pages.getOrNull(page) ?: Page().takeIf { page == layoutPageCount }
                     // Read here, so a page change recomposes only the pages, not the whole screen.
                     val visible = pagerState.settledPage == page && !panelOpen
@@ -526,9 +553,9 @@ fun HomeScreen(
             if (barOpen) {
                 val barScope = rememberCoroutineScope()
                 val barState = remember {
-                    CommandBarState({ q -> withContext(Dispatchers.Default) { latestBarDeps.engine.search(q, latestBarDeps.context()) } }, barScope)
+                    CommandBarState({ q -> withContext(Dispatchers.Default) { latestBarDeps.engine.search(q, withDecks(latestBarDeps.context())) } }, barScope)
                 }
-                val recent = remember(barDeps, barApps) { barDeps.engine.recent(barDeps.context(), state.layout.grid.cols) }
+                val recent = remember(barDeps, barApps) { barDeps.engine.recent(withDecks(barDeps.context()), state.layout.grid.cols) }
                 val recentQueries = remember(barDeps) { barDeps.recentQueries() }
                 // What the bar searches changed under it (a contacts grant): the same text, searched again.
                 LaunchedEffect(barDeps) { barDeps.refreshes.collect { barState.onQuery(barState.query) } }
@@ -552,6 +579,11 @@ fun HomeScreen(
                                 action == AllowContactsSearch -> barDeps.allowContacts()
                                 // Our own settings are a screen of this activity, not an intent.
                                 action is OpenSettings && action.target == SettingsTarget.GHOSTDECK -> { barOpen = false; onOpenSettings() }
+                                // Deck verbs act on home itself, never through the activity's ActionRunner.
+                                action is SwitchDeck -> { barOpen = false; decks.onSwitch(action.deckId) }
+                                action is PinDeck -> { barOpen = false; decks.onPin(action.deckId, action.until) }
+                                action == Unpin -> { barOpen = false; decks.onUnpin() }
+                                action == ShowDeckWhy -> { barOpen = false; deckSheetOpen = true }
                                 else -> { barOpen = false; barDeps.run(action, bounds) }
                             }
                         }
@@ -609,9 +641,15 @@ fun HomeScreen(
                         smartFolderName = (item as? SmartFolderItem)?.let { homeGroups[it.groupId]?.name ?: GROUP_REMOVED },
                         onMoveToGroup = { key, g -> groupPicker = key to g; menu = null },
                         onRemoveFromGroup = { key, g -> onGroupsChange { it.exclude(g.id, key) }; menu = null },
+                        decks = decks,
                     )
                 }
             }
+            if (deckSwitcherOpen) DeckSwitcherSheet(state, decks, onDismiss = { deckSwitcherOpen = false })
+            if (deckSheetOpen) {
+                DeckSheet(state, decks, onOpenSwitcher = { deckSheetOpen = false; deckSwitcherOpen = true }, onDismiss = { deckSheetOpen = false })
+            }
+            state.announcement?.let { DeckAnnouncement(it, decks.onAnnounced) }
             (openSmartFolderId?.let { state.layout.findItem(it) } as? SmartFolderItem)?.let { folder ->
                 SmartFolderSheet(
                     folder, env.groups[folder.groupId], env,
@@ -807,6 +845,7 @@ private fun ItemMenuHost(
     opaque: Boolean = false,
     /** A Smart Folder's menu title: its group's name, or "Group removed". */
     smartFolderName: String? = null,
+    decks: DeckCallbacks = DeckCallbacks(),
 ) {
     val layout = state.layout
     val ownerKey = when (item) {
@@ -875,6 +914,11 @@ private fun ItemMenuHost(
         onRemoveFromGroup = group?.takeIf { it.kind != GroupKind.USAGE && it.id != "other" }
             ?.let { g -> (item as? AppItem)?.let { a -> { onRemoveFromGroup(a.app, g) } } },
         opaque = opaque,
+        onToggleDim = (item as? AppItem)?.let { a -> { decks.onToggleDim(a.app); onClose() } },
+        dimmed = (item as? AppItem)?.app in state.dimmed,
+        deckName = state.decks.firstOrNull { it.id == state.activeDeckId }?.name ?: "Home",
+        onToggleBoost = (item as? AppItem)?.let { a -> { decks.onToggleBoost(a.app); onClose() } },
+        boosted = (item as? AppItem)?.app in state.boosted,
     )
 }
 

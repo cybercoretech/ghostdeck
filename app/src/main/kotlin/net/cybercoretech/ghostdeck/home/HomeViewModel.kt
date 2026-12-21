@@ -1,6 +1,26 @@
 package net.cybercoretech.ghostdeck.home
 
 import androidx.lifecycle.ViewModel
+import java.time.ZoneId
+import net.cybercoretech.ghostdeck.data.DeckStateStore
+import net.cybercoretech.ghostdeck.decks.DeckHistory
+import net.cybercoretech.ghostdeck.decks.DeckResolver
+import net.cybercoretech.ghostdeck.decks.DeckTemplate
+import net.cybercoretech.ghostdeck.decks.DeckTemplates
+import net.cybercoretech.ghostdeck.model.DeckPin
+import net.cybercoretech.ghostdeck.model.DeckState
+import net.cybercoretech.ghostdeck.model.DeckSwitch
+import net.cybercoretech.ghostdeck.model.HOME_DECK_ID
+import net.cybercoretech.ghostdeck.model.PinNextChange
+import net.cybercoretech.ghostdeck.model.PinUntil
+import net.cybercoretech.ghostdeck.model.addDeck
+import net.cybercoretech.ghostdeck.model.deleteDeck
+import net.cybercoretech.ghostdeck.model.editDeck
+import net.cybercoretech.ghostdeck.model.iconGlyph
+import net.cybercoretech.ghostdeck.model.moveDeck
+import net.cybercoretech.ghostdeck.model.toggleBoost
+import net.cybercoretech.ghostdeck.model.toggleDimmed
+import net.cybercoretech.ghostdeck.model.updateDeck
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -70,6 +90,10 @@ class HomeViewModel(
     private val logOrphans: ((List<Int>) -> Unit)? = null,
     /** Capabilities per app (CapabilityProbe), for the purpose group a new install lands in. */
     private val capabilitiesOf: (List<AppEntry>) -> Map<AppKey, Set<String>> = { emptyMap() },
+    /** Deck pin and history (app-private, never exported); null keeps them in memory only. */
+    private val deckState: DeckStateStore? = null,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val zone: () -> ZoneId = ZoneId::systemDefault,
 ) : ViewModel() {
     private val _state = MutableStateFlow(HomeUiState(Layout(), emptyMap(), emptySet()))
     val state: StateFlow<HomeUiState> = _state
@@ -84,6 +108,12 @@ class HomeViewModel(
     /** Packages each user has had since the process started; an upsert of one of these is an update or a return. */
     private val seenPackages = HashMap<Long, MutableSet<String>>()
 
+    /** Pin and history; touched only on [io], like [config]. */
+    private var decks = DeckState()
+
+    /** A switch decided during edit mode, applied when edit mode ends (parent §7.3). */
+    private var switchQueued = false
+
     /** True while the original config file is unreadable: nothing may be written over it. */
     private var savesBlocked = false
 
@@ -94,6 +124,8 @@ class HomeViewModel(
         }
         viewModelScope.launch(io) {
             if (load()) deleteOrphanWidgets()
+            decks = runCatching { deckState?.load() }.getOrNull() ?: DeckState()
+            resolveDeck()
             catalog.events.collect(::onCatalogEvent)
         }
     }
@@ -173,6 +205,8 @@ class HomeViewModel(
             it.copy(
                 layout = next.activeDeck().layout, prefs = next.prefs, groups = next.groups, loaded = true, badges = gated(next.prefs.badgeStyle.isOn, badgeCounts.value), loadIssue = problem ?: it.loadIssue,
                 apps = catalogState.entries, unavailableUsers = catalogState.unavailableUsers, profiles = catalogState.profiles,
+                decks = next.decks.map { d -> DeckSummary(d.id, d.name, d.iconGlyph(), d.accentArgb, d.rules.isNotEmpty()) },
+                activeDeckId = next.activeDeck().id, dimmed = next.activeDeck().dimmed, boosted = next.activeDeck().searchBoost,
             )
         }
     }
@@ -184,9 +218,14 @@ class HomeViewModel(
         catalogState = catalogState.reduce(event)
         val current = config
         if (current == null) return
-        val before = current.activeDeck().layout
-        val after = before.reconcile(event, catalogState).resolveStale(catalogState)
-        if (after != before) publish(current.updateActiveLayout { after }, null, save = true)
+        // Every deck, not only the active one: an uninstalled app must not linger on another deck's home (M4a plan call 6).
+        val removed = (event as? CatalogEvent.PackageRemoved)?.let { e -> { k: AppKey -> k.userSerial == e.userSerial && k.packageName == e.packageName } }
+        val next = current.copy(decks = current.decks.map { d ->
+            val layout = d.layout.reconcile(event, catalogState).resolveStale(catalogState)
+            if (removed == null) d.copy(layout = layout)
+            else d.copy(layout = layout, dimmed = d.dimmed.filterNot(removed).toSet(), searchBoost = d.searchBoost.filterNot(removed).toSet())
+        })
+        if (next != current) publish(next, null, save = true)
         else _state.update { it.copy(apps = catalogState.entries, unavailableUsers = catalogState.unavailableUsers, profiles = catalogState.profiles) }
         installed?.let { announceInstall(it) }
     }
@@ -298,7 +337,116 @@ class HomeViewModel(
         }
     }
 
-    fun setEditing(on: Boolean) = _state.update { it.copy(editing = on) }
+    fun setEditing(on: Boolean) {
+        _state.update { it.copy(editing = on) }
+        if (!on) viewModelScope.launch(io) { if (switchQueued) resolveDeck() }
+    }
+
+    // --- Context Decks (M4a) ---
+
+    /** A manual switch: a pin "until next change" (design M4 §2). */
+    fun switchDeck(id: String) = pinDeck(id, PinNextChange(emptySet()))
+
+    /** A [PinNextChange] from anywhere is stamped with the decks matching now (the bar can't know them). */
+    fun pinDeck(id: String, until: PinUntil) {
+        viewModelScope.launch(io) {
+            val stamped = if (until is PinNextChange) PinNextChange(matching().keys) else until
+            decks = decks.copy(pin = DeckPin(id, stamped, clock()))
+            saveDeckState()
+            resolveDeck()
+        }
+    }
+
+    fun unpin() {
+        viewModelScope.launch(io) {
+            decks = decks.copy(pin = null)
+            saveDeckState()
+            resolveDeck()
+        }
+    }
+
+    /** Home is visible again: pins may have expired (M4b: rules may match). */
+    fun onResume() {
+        viewModelScope.launch(io) { resolveDeck() }
+    }
+
+    /** From [template], or a copy of [cloneOf] (null: of the active deck); placed before Home and switched to. */
+    fun createDeck(template: DeckTemplate?, cloneOf: String?) {
+        viewModelScope.launch(io) {
+            val current = config ?: return@launch
+            val id = "deck-" + ItemIds.new().take(8)
+            val deck = if (template != null) DeckTemplates.create(template, id, current.activeDeck().layout) else {
+                val source = current.decks.firstOrNull { it.id == cloneOf } ?: current.activeDeck()
+                DeckTemplates.clone(source, id, "${source.name} copy").let { if (source.id == HOME_DECK_ID) it.copy(icon = "🏠") else it }
+            }
+            publish(current.addDeck(deck), null, save = true)
+            decks = decks.copy(pin = DeckPin(id, PinNextChange(matching().keys), clock()))
+            saveDeckState()
+            resolveDeck()
+        }
+    }
+
+    fun editDeck(id: String, name: String, icon: String, accentArgb: Long?) = updateConfig { it.editDeck(id, name, icon, accentArgb) }
+
+    fun moveDeck(id: String, by: Int) = updateConfig { it.moveDeck(id, by) }
+
+    fun deleteDeck(id: String) {
+        viewModelScope.launch(io) {
+            val current = config ?: return@launch
+            if (decks.pin?.deckId == id) {
+                decks = decks.copy(pin = null)
+                saveDeckState()
+            }
+            publish(current.deleteDeck(id), null, save = true)
+            resolveDeck()
+        }
+    }
+
+    fun toggleDimmed(app: AppKey) = updateConfig { c -> c.updateDeck(c.activeDeck().id) { it.toggleDimmed(app) } }
+
+    fun toggleBoost(app: AppKey) = updateConfig { c -> c.updateDeck(c.activeDeck().id) { it.toggleBoost(app) } }
+
+    /** TalkBack has been given [HomeUiState.announcement]. */
+    fun announced() = _state.update { it.copy(announcement = null) }
+
+    private fun updateConfig(f: (GhostdeckConfig) -> GhostdeckConfig) {
+        viewModelScope.launch(io) {
+            val current = config ?: return@launch
+            publish(f(current), null, save = true)
+        }
+    }
+
+    /** Decks whose rules hold now, with their reason. Rules are evaluated from M4b; M4a has none. */
+    private fun matching(): Map<String, String> = emptyMap()
+
+    /** Resolves the deck (design M4 §5.2) and applies it, or queues it while edit mode is on. Runs on [io]. */
+    private fun resolveDeck() {
+        val current = config ?: return
+        val r = DeckResolver.resolve(current.decks, matching(), decks.pin, clock(), zone())
+        if (r.pinEnded) {
+            decks = decks.copy(pin = null)
+            saveDeckState()
+        }
+        if (_state.value.editing && r.deckId != current.activeDeck().id) {
+            switchQueued = true
+            return
+        }
+        switchQueued = false
+        val from = current.activeDeck()
+        if (r.deckId != from.id) {
+            val next = current.copy(activeDeckId = r.deckId)
+            publish(next, null, save = true)
+            decks = DeckHistory.append(decks, DeckSwitch(clock(), from.id, r.deckId, r.reason))
+            saveDeckState()
+            _state.update { it.copy(announcement = "${next.activeDeck().name} deck. ${r.reason}.") }
+        }
+        _state.update { it.copy(deckReason = r.reason, pinned = decks.pin, deckHistory = decks.history) }
+    }
+
+    private fun saveDeckState() {
+        if (savesBlocked) return
+        runCatching { deckState?.save(decks) }
+    }
 
     fun dismissLoadIssue() = _state.update { it.copy(loadIssue = null) }
 

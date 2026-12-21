@@ -1,5 +1,7 @@
 package net.cybercoretech.ghostdeck.home.edit
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -106,6 +108,13 @@ fun ItemMenu(
     onRemoveFromGroup: (() -> Unit)? = null,
     /** True over the Command Bar: the menu is drawn fully opaque. */
     opaque: Boolean = false,
+    /** Apps: dim in the active deck ([deckName]) or undim (M4a). */
+    onToggleDim: (() -> Unit)? = null,
+    dimmed: Boolean = false,
+    deckName: String = "Home",
+    /** Apps: boost in search for the active deck, or remove the boost. */
+    onToggleBoost: (() -> Unit)? = null,
+    boosted: Boolean = false,
 ) {
     val tokens = LocalTokens.current
     // Over the Command Bar's result rows (no wallpaper behind) nothing may read through, like Why this?.
@@ -130,7 +139,9 @@ fun ItemMenu(
                     onBack = { picking = false },
                 )
             } else {
-                Column(Modifier.padding(vertical = 12.dp)) {
+                // Scrolls rather than squeezing rows below 48 dp when the menu is taller than the screen
+                // (landscape, large text, many shortcuts). Shortcut rows keep their own drag: the child claims it first.
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
                     Text(
                         title, Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() }.testTag("item-menu-title"),
                         color = tokens.text, fontFamily = GhostdeckFonts.display, fontWeight = FontWeight.SemiBold, fontSize = 18.sp,
@@ -148,6 +159,8 @@ fun ItemMenu(
                         ShortcutRow(shortcut, onLaunchShortcut, onShortcutDragStart, onShortcutDrag, onShortcutDragEnd)
                     }
                     if (item is AppItem) MenuRow("App info", "menu-app-info", onAppInfo)
+                    if (item is AppItem) onToggleDim?.let { MenuRow(if (dimmed) "Undim" else "Dim in $deckName", "menu-dim", it) }
+                    if (item is AppItem) onToggleBoost?.let { MenuRow(if (boosted) "Remove boost" else "Boost in search", "menu-boost", it) }
                     if (inLayout && (item is AppItem || item is ShortcutItem)) MenuRow("Swipe-up action…", "menu-swipe", { picking = true })
                     // Hide works from the drawer too: it hides the app everywhere, like the picker's Hide.
                     if (item is AppItem) MenuRow("Hide", "menu-hide", onHide)
