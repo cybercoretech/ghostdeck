@@ -1,5 +1,11 @@
 package net.cybercoretech.ghostdeck.home
 
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -133,6 +139,8 @@ data class TileEnv(
     val onResize: ((itemId: String, spanX: Int, spanY: Int) -> Unit)? = null,
     /** A stack drawn without its hidden members reports the member it now shows by id, so the index maps back. */
     val onStackShown: ((stackId: String, memberId: String) -> Unit)? = null,
+    /** The active deck's dimmed apps (M4a): drawn faint and grey, still launchable. */
+    val dimmed: Set<AppKey> = emptySet(),
 )
 
 /** Colour of the soft dark halo behind light home text and dots, so they read on any wallpaper (as Launcher3 does). */
@@ -220,7 +228,7 @@ private fun ItemTileContent(item: Item, env: TileEnv, iconSize: Dp, showLabel: B
                 badgeCount = env.badgeCountOf(item), badgeStyle = env.badgeStyle,
                 onTap = { env.launcher.launch(item.app, it) },
                 onSwipeUp = { runAction(item.swipeUp, item, env, it) },
-                onLongClick = onLongClick,
+                onLongClick = onLongClick, dimmed = item.app in env.dimmed,
                 icon = { AppImage(item.app, iconSize, env.icons) },
             )
         }
@@ -332,6 +340,8 @@ fun AppIcon(
     onShown: () -> Unit = {},
     /** When set, a long press runs it (and a plain tap still runs [onTap]). */
     onLongClick: (() -> Unit)? = null,
+    /** Dimmed in the active deck: faint and grey, said as "Dimmed", and still launchable. */
+    dimmed: Boolean = false,
     icon: @Composable () -> Unit,
 ) {
     val tokens = LocalTokens.current
@@ -373,14 +383,15 @@ fun AppIcon(
         modifier
             .testTag("item-$id")
             .materialize(visible = shown, reduceMotion = reduceMotion || alreadyShown)
-            .alpha(if (available) 1f else UNAVAILABLE_ALPHA)
+            .alpha(if (!available) UNAVAILABLE_ALPHA else if (dimmed) DECK_DIMMED_ALPHA else 1f)
+            .grayscale(dimmed)
             .onGloballyPositioned { coords.layout = it }
             // TalkBack hears the label and the badge note, then the profile or folder note (as the node's state).
             .then(
-                if (showLabel && badgeNote == null && announce == null) Modifier
+                if (showLabel && badgeNote == null && announce == null && !dimmed) Modifier
                 else Modifier.semantics {
                     if (badgeNote != null || !showLabel) contentDescription = badgeNote ?: label
-                    if (announce != null) stateDescription = announce
+                    listOfNotNull(announce, DIMMED.takeIf { dimmed }).takeIf { it.isNotEmpty() }?.let { stateDescription = it.joinToString(", ") }
                 },
             )
             .then(
@@ -488,5 +499,22 @@ private fun FolderGlyph(folder: FolderItem, size: Dp, env: TileEnv) {
                 }
             }
         }
+    }
+}
+
+/** A dimmed tile's opacity (M4a plan Task 8). */
+internal const val DECK_DIMMED_ALPHA = 0.4f
+
+/** What TalkBack says for a dimmed app. */
+internal const val DIMMED = "Dimmed"
+
+private val GREYSCALE = Paint().apply { colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) }
+
+/** Draws the content without colour when [on]; through a layer, so it works on API 30 (no RenderEffect). */
+internal fun Modifier.grayscale(on: Boolean): Modifier = if (!on) this else drawWithContent {
+    drawIntoCanvas { canvas ->
+        canvas.saveLayer(Rect(Offset.Zero, size), GREYSCALE)
+        drawContent()
+        canvas.restore()
     }
 }

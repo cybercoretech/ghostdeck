@@ -439,7 +439,7 @@ fun HomeScreen(
         val env = remember(
             homeGroups,
             state.apps, state.unavailableUsers, state.profiles, state.prefs.swipeMarks, state.prefs.debugGridBounds, state.badges,
-            state.prefs.badgeStyle,
+            state.prefs.badgeStyle, state.dimmed,
             launcher, icons, session, draggingId, shownTiles, onTileComposed, registry, state.editing, reduceMotion,
         ) {
             TileEnv(
@@ -450,7 +450,7 @@ fun HomeScreen(
                 geometry = session.geometry, draggingId = draggingId,
                 shownTiles = shownTiles, onTileComposed = onTileComposed,
                 widgets = registry, editing = state.editing, reduceMotion = reduceMotion,
-                groups = homeGroups, openSmartFolder = { openSmartFolderId = it.id },
+                groups = homeGroups, openSmartFolder = { openSmartFolderId = it.id }, dimmed = state.dimmed,
                 onResize = if (!state.editing) null else { id, sx, sy ->
                     latestLayoutChange { l ->
                         // An Android widget can't be made smaller than its provider allows.
@@ -622,6 +622,7 @@ fun HomeScreen(
                         smartFolderName = (item as? SmartFolderItem)?.let { homeGroups[it.groupId]?.name ?: GROUP_REMOVED },
                         onMoveToGroup = { key, g -> groupPicker = key to g; menu = null },
                         onRemoveFromGroup = { key, g -> onGroupsChange { it.exclude(g.id, key) }; menu = null },
+                        decks = decks,
                     )
                 }
             }
@@ -825,6 +826,7 @@ private fun ItemMenuHost(
     opaque: Boolean = false,
     /** A Smart Folder's menu title: its group's name, or "Group removed". */
     smartFolderName: String? = null,
+    decks: DeckCallbacks = DeckCallbacks(),
 ) {
     val layout = state.layout
     val ownerKey = when (item) {
@@ -893,6 +895,11 @@ private fun ItemMenuHost(
         onRemoveFromGroup = group?.takeIf { it.kind != GroupKind.USAGE && it.id != "other" }
             ?.let { g -> (item as? AppItem)?.let { a -> { onRemoveFromGroup(a.app, g) } } },
         opaque = opaque,
+        onToggleDim = (item as? AppItem)?.let { a -> { decks.onToggleDim(a.app); onClose() } },
+        dimmed = (item as? AppItem)?.app in state.dimmed,
+        deckName = state.decks.firstOrNull { it.id == state.activeDeckId }?.name ?: "Home",
+        onToggleBoost = (item as? AppItem)?.let { a -> { decks.onToggleBoost(a.app); onClose() } },
+        boosted = (item as? AppItem)?.app in state.boosted,
     )
 }
 
