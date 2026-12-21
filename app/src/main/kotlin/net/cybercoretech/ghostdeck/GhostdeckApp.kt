@@ -1,5 +1,6 @@
 package net.cybercoretech.ghostdeck
 
+import net.cybercoretech.ghostdeck.data.DeckStateStore
 import android.app.Application
 import android.content.ComponentName
 import android.content.pm.ApplicationInfo
@@ -69,6 +70,9 @@ class AppContainer(app: Application) {
     @Volatile var searchKeepHistory: Boolean = false
     @Volatile var searchUsageAccess: Boolean = false
     /** The Command Bar's signals (design §5.7): their own file, never in the config export. */
+    /** Deck pin and switch history (M4a); app-private, never in a backup export. */
+    val deckState = DeckStateStore(File(app.filesDir, "decks"))
+
     val signals = SignalsRecorder(
         SignalsStore(File(app.filesDir, "signals")), io, appScope,
         learning = { searchLearning }, keepHistory = { searchKeepHistory },

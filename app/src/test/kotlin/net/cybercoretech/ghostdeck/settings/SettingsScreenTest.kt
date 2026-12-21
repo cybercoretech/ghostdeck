@@ -245,6 +245,14 @@ class SettingsScreenTest {
         rule.onNodeWithTag("setting-swipe-marks").assertIsOff()
     }
 
+    @Test fun deckChipRowToggles() {
+        show()
+        rule.onNodeWithTag("setting-deck-chip").performScrollTo().assertIsOn()
+        click("setting-deck-chip")
+        assertEquals(false, prefs.deckChip)
+        rule.onNodeWithTag("setting-deck-chip").assertIsOff()
+    }
+
     @Test fun sectionTitlesAreHeadings() {
         show()
         listOf("section-theme", "section-home", "section-icons").forEach {

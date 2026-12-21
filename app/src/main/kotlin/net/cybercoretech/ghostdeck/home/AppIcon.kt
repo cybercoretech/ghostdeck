@@ -508,7 +508,8 @@ internal const val DECK_DIMMED_ALPHA = 0.4f
 /** What TalkBack says for a dimmed app. */
 internal const val DIMMED = "Dimmed"
 
-private val GREYSCALE = Paint().apply { colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) }
+// Built on first use: plain-JVM tests load this file (homeLabelStyle) without android.graphics.
+private val GREYSCALE by lazy { Paint().apply { colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) } }
 
 /** Draws the content without colour when [on]; through a layer, so it works on API 30 (no RenderEffect). */
 internal fun Modifier.grayscale(on: Boolean): Modifier = if (!on) this else drawWithContent {

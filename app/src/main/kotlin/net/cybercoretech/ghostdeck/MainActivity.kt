@@ -1,5 +1,6 @@
 package net.cybercoretech.ghostdeck
 
+import net.cybercoretech.ghostdeck.home.DeckCallbacks
 import android.Manifest
 import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
@@ -154,6 +155,7 @@ class MainActivity : ComponentActivity() {
                     widgetHost = container.widgetHost,
                     inFlightWidgets = { setOfNotNull(container.bindFlow.inFlightId) },
                     capabilitiesOf = { apps -> container.capabilities.capabilities(apps) },
+                    deckState = container.deckState,
                     logOrphans = if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                         { ids -> Log.d("Ghostdeck", "widget host orphans (deleting): $ids") }
                     } else null,
@@ -337,6 +339,8 @@ class MainActivity : ComponentActivity() {
         usageAccessGranted = container.usageAccess.granted()
         // Access taken back (or the setting switched off) drops the Usage Access data now, not at the next bar open.
         lifecycleScope.launch(container.io) { container.usageSync.onResume() }
+        // A pin may have ended while home was away (design M4 §5.2: decks are resolved on resume).
+        viewModel.onResume()
     }
 
     // Volume Down is consumed only while Settings is up: held for 2 s it opens Labs (spec 10a.7).
@@ -512,6 +516,18 @@ class MainActivity : ComponentActivity() {
                             newInstalls = viewModel.newInstalls,
                             onUndoInstall = viewModel::undoInstall,
                             onPutInstallOnHome = viewModel::putInstallOnHome,
+                            decks = DeckCallbacks(
+                                onSwitch = viewModel::switchDeck,
+                                onPin = viewModel::pinDeck,
+                                onUnpin = viewModel::unpin,
+                                onCreate = viewModel::createDeck,
+                                onEdit = viewModel::editDeck,
+                                onMove = viewModel::moveDeck,
+                                onDelete = viewModel::deleteDeck,
+                                onToggleDim = viewModel::toggleDimmed,
+                                onToggleBoost = viewModel::toggleBoost,
+                                onAnnounced = viewModel::announced,
+                            ),
                             onOpenSettings = { settingsOpen = true },
                             onSwipeUp = {},
                             commandBar = commandBar,

@@ -1,5 +1,10 @@
 package net.cybercoretech.ghostdeck.home
 
+import net.cybercoretech.ghostdeck.model.ShowDeckWhy
+import net.cybercoretech.ghostdeck.model.Unpin
+import net.cybercoretech.ghostdeck.model.PinDeck
+import net.cybercoretech.ghostdeck.model.SwitchDeck
+import net.cybercoretech.ghostdeck.search.DeckRef
 import android.app.WallpaperManager
 import android.content.Context
 import android.os.IBinder
@@ -266,6 +271,15 @@ fun HomeScreen(
             )
         }
         val barDeps = commandBar ?: fallbackDeps!!
+        // The bar's deck verbs and the deck boost need the decks as home has them now (M4a).
+        val latestDecks by rememberUpdatedState(state)
+        val withDecks = { c: SearchContext ->
+            c.copy(
+                decks = latestDecks.decks.map { DeckRef(it.id, it.name, it.icon) },
+                activeDeckName = latestDecks.decks.firstOrNull { it.id == latestDecks.activeDeckId }?.name ?: "Home",
+                boosted = latestDecks.boosted,
+            )
+        }
         val panelEnabled = state.prefs.leftPanel && !state.editing
         if (!panelEnabled && panelOpen) panelOpen = false
         // One source of truth for "a layer is open over home": every gesture and edit path asks this
@@ -539,9 +553,9 @@ fun HomeScreen(
             if (barOpen) {
                 val barScope = rememberCoroutineScope()
                 val barState = remember {
-                    CommandBarState({ q -> withContext(Dispatchers.Default) { latestBarDeps.engine.search(q, latestBarDeps.context()) } }, barScope)
+                    CommandBarState({ q -> withContext(Dispatchers.Default) { latestBarDeps.engine.search(q, withDecks(latestBarDeps.context())) } }, barScope)
                 }
-                val recent = remember(barDeps, barApps) { barDeps.engine.recent(barDeps.context(), state.layout.grid.cols) }
+                val recent = remember(barDeps, barApps) { barDeps.engine.recent(withDecks(barDeps.context()), state.layout.grid.cols) }
                 val recentQueries = remember(barDeps) { barDeps.recentQueries() }
                 // What the bar searches changed under it (a contacts grant): the same text, searched again.
                 LaunchedEffect(barDeps) { barDeps.refreshes.collect { barState.onQuery(barState.query) } }
@@ -565,6 +579,11 @@ fun HomeScreen(
                                 action == AllowContactsSearch -> barDeps.allowContacts()
                                 // Our own settings are a screen of this activity, not an intent.
                                 action is OpenSettings && action.target == SettingsTarget.GHOSTDECK -> { barOpen = false; onOpenSettings() }
+                                // Deck verbs act on home itself, never through the activity's ActionRunner.
+                                action is SwitchDeck -> { barOpen = false; decks.onSwitch(action.deckId) }
+                                action is PinDeck -> { barOpen = false; decks.onPin(action.deckId, action.until) }
+                                action == Unpin -> { barOpen = false; decks.onUnpin() }
+                                action == ShowDeckWhy -> { barOpen = false; deckSheetOpen = true }
                                 else -> { barOpen = false; barDeps.run(action, bounds) }
                             }
                         }
